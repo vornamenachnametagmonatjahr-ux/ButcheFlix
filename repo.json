@@ -1,0 +1,8 @@
+{
+  "name": "ButcheFlix",
+  "description": "Pêvek ile üretilmiş CloudStream ve Nuvio eklentileri",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/plugins.json"
+  ]
+}

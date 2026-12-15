@@ -1,0 +1,139 @@
+{
+  "name": "ButcheFlix",
+  "version": "2026.12.15",
+  "description": "Pêvek ile üretilmiş CloudStream ve Nuvio eklentileri",
+  "author": "ButcheFlix",
+  "scrapers": [
+    {
+      "id": "canlidizi14",
+      "name": "CanliDizi14",
+      "description": "canlidizi14.org — Pêvek ile üretildi",
+      "version": "12.0.4",
+      "author": "ButcheFlix",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/canlidizi14.js",
+      "enabled": true,
+      "logo": "https://www.google.com/s2/favicons?domain=canlidizi14.org&sz=128",
+      "contentLanguage": [
+        "tr"
+      ],
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "supportsExternalPlayer": true
+    },
+    {
+      "id": "ddizi",
+      "name": "DDizi",
+      "description": "ddizi.tel — Pêvek ile üretildi",
+      "version": "12.0.1",
+      "author": "ButcheFlix",
+      "supportedTypes": [
+        "tv"
+      ],
+      "filename": "providers/ddizi.js",
+      "enabled": true,
+      "logo": "https://www.google.com/s2/favicons?domain=ddizi.tel&sz=128",
+      "contentLanguage": [
+        "tr"
+      ],
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "supportsExternalPlayer": true
+    },
+    {
+      "id": "filmmakinesi",
+      "name": "FilmMakinesi",
+      "description": "filmmakinesi.to — Pêvek ile üretildi",
+      "version": "12.0.5",
+      "author": "ButcheFlix",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/filmmakinesi.js",
+      "enabled": true,
+      "logo": "https://www.google.com/s2/favicons?domain=filmmakinesi.to&sz=128",
+      "contentLanguage": [
+        "tr"
+      ],
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "supportsExternalPlayer": true
+    },
+    {
+      "id": "hdfilmizle",
+      "name": "HDFilmizle",
+      "description": "hdfilmizle.to — Pêvek ile üretildi",
+      "version": "12.0.3",
+      "author": "ButcheFlix",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/hdfilmizle.js",
+      "enabled": true,
+      "logo": "https://www.google.com/s2/favicons?domain=hdfilmizle.to&sz=128",
+      "contentLanguage": [
+        "tr"
+      ],
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "supportsExternalPlayer": true
+    },
+    {
+      "id": "hdfilmkedisi",
+      "name": "HDFilmKedisi",
+      "description": "hdfilmkedisi.com — Pêvek ile üretildi",
+      "version": "12.0.3",
+      "author": "ButcheFlix",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/hdfilmkedisi.js",
+      "enabled": true,
+      "logo": "https://www.google.com/s2/favicons?domain=hdfilmkedisi.com&sz=128",
+      "contentLanguage": [
+        "tr"
+      ],
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "supportsExternalPlayer": true
+    },
+    {
+      "id": "ultrahdfilmizle",
+      "name": "UltraHDFilmIzle",
+      "description": "ultrahdfilmizle.com — Pêvek ile üretildi",
+      "version": "12.0.3",
+      "author": "ButcheFlix",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/ultrahdfilmizle.js",
+      "enabled": true,
+      "logo": "https://www.google.com/s2/favicons?domain=ultrahdfilmizle.com&sz=128",
+      "contentLanguage": [
+        "tr"
+      ],
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "supportsExternalPlayer": true
+    }
+  ]
+}
