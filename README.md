@@ -16,6 +16,8 @@ Ayarlar → Plugins → depo ekle: `https://raw.githubusercontent.com/vornamenac
 - **DDizi** — https://www.ddizi.tel
 - **FilmMakinesi** — https://filmmakinesi.to
 - **FullHDFilmizlesene** — https://www.fullhdfilmizlesene.now
+- **Hdfilmcehennemi** — https://www.hdfilmcehennemi.nl
+- **HDFilmcehennemi** — https://www.hdfilmcehennemi.land
 - **HDFilmizle** — https://www.hdfilmizle.to
 - **HDFilmKedisi** — https://hdfilmkedisi.com
 - **Trdiziizle** — https://www.trdiziizle.tv
