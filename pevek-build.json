@@ -1,18 +1,20 @@
 {
-  "builtAt": "2026-12-15T10:12:09.560Z",
+  "builtAt": "2026-12-15T12:27:32.579Z",
   "repo": "vornamenachnametagmonatjahr-ux/ButcheFlix",
-  "sites": 6,
+  "sites": 8,
   "bundles": 2,
   "cloudstreamModules": [
+    "ATV",
     "CanliDizi14",
     "DDizi",
     "FilmMakinesi",
+    "FullHDFilmizlesene",
     "HDFilmizle",
     "HDFilmKedisi",
     "UltraHDFilmIzle",
     "DiziPaket",
     "FilmPaket"
   ],
-  "nuvioProviders": 6,
+  "nuvioProviders": 8,
   "errors": []
 }

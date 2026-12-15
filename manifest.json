@@ -5,6 +5,28 @@
   "author": "ButcheFlix",
   "scrapers": [
     {
+      "id": "atv",
+      "name": "ATV",
+      "description": "atv.com.tr — Pêvek ile üretildi",
+      "version": "12.0.1",
+      "author": "ButcheFlix",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/atv.js",
+      "enabled": true,
+      "logo": "https://www.google.com/s2/favicons?domain=atv.com.tr&sz=128",
+      "contentLanguage": [
+        "tr"
+      ],
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "supportsExternalPlayer": true
+    },
+    {
       "id": "canlidizi14",
       "name": "CanliDizi14",
       "description": "canlidizi14.org — Pêvek ile üretildi",
@@ -60,6 +82,28 @@
       "filename": "providers/filmmakinesi.js",
       "enabled": true,
       "logo": "https://www.google.com/s2/favicons?domain=filmmakinesi.to&sz=128",
+      "contentLanguage": [
+        "tr"
+      ],
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "supportsExternalPlayer": true
+    },
+    {
+      "id": "fullhdfilmizlesene",
+      "name": "FullHDFilmizlesene",
+      "description": "fullhdfilmizlesene.now — Pêvek ile üretildi",
+      "version": "12.0.1",
+      "author": "ButcheFlix",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/fullhdfilmizlesene.js",
+      "enabled": true,
+      "logo": "https://www.google.com/s2/favicons?domain=fullhdfilmizlesene.now&sz=128",
       "contentLanguage": [
         "tr"
       ],
