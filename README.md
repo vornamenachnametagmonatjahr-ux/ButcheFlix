@@ -10,6 +10,7 @@ Tek dokunuşla ekle: [cloudstreamrepo://raw.githubusercontent.com/vornamenachnam
 Ayarlar → Plugins → depo ekle: `https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/manifest.json`
 
 ## Siteler
+- **4kDizi** — https://www.4kdizi.com
 - **ATV** — https://www.atv.com.tr
 - **CanliDizi14** — https://www.canlidizi14.org
 - **DDizi** — https://www.ddizi.tel
