@@ -6,7 +6,7 @@
   "lang": "tr",
   "types": ["TvSeries", "Movie", "Anime", "Documentary"],
   "iconUrl": "",
-  "version": 4,
+  "version": 5,
   "headers": {},
   "search": {
     "url": "{mainUrl}/?s={query}",
@@ -68,7 +68,13 @@
     "followDepth": 2,
     "referer": null,
     "useExtractors": true,
-    "capturedHosts": [],
+    "capturedHosts": [
+      "video.twimg.com",
+      "z.cdn.traffmovie.com",
+      "t.dtscout.com",
+      "whos.amung.us",
+      "youtube.com"
+    ],
     "ajax": []
   },
   "nuvio": {
