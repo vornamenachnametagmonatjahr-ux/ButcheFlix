@@ -43,6 +43,29 @@
         "name": "DDizi"
     },
     {
+        "iconUrl": "https://www.google.com/s2/favicons?domain=canlidizi14.org&sz=128",
+        "fileHash": "sha256-432908004a5eb44ef16c4d0972aed425918cbd511f1705391deeb9bcd8d1afd3",
+        "apiVersion": 1,
+        "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
+        "fileSize": 133519,
+        "status": 1,
+        "language": "tr",
+        "authors": [
+            "ButcheFlix"
+        ],
+        "tvTypes": [
+            "TvSeries",
+            "Movie",
+            "Anime",
+            "Documentary"
+        ],
+        "version": 12001,
+        "internalName": "DiziPaket",
+        "description": "2 siteli paket: CanliDizi14, DDizi",
+        "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/DiziPaket.cs3",
+        "name": "DiziPaket"
+    },
+    {
         "iconUrl": "https://www.google.com/s2/favicons?domain=filmmakinesi.to&sz=128",
         "fileHash": "sha256-64073292c39f091ba7d0f0c5e4848b054ac8fadb3029a9fe5bc92b5600cd5ebb",
         "apiVersion": 1,
@@ -64,6 +87,29 @@
         "description": "FilmMakinesi (filmmakinesi.to) \u2014 P\u00eavek ile \u00fcretildi",
         "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/FilmMakinesi.cs3",
         "name": "FilmMakinesi"
+    },
+    {
+        "iconUrl": "https://www.google.com/s2/favicons?domain=filmmakinesi.to&sz=128",
+        "fileHash": "sha256-1f5b63169324163bf636a747062c389e96c871ed546a23c6675559ea1fc6b7ab",
+        "apiVersion": 1,
+        "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
+        "fileSize": 135015,
+        "status": 1,
+        "language": "tr",
+        "authors": [
+            "ButcheFlix"
+        ],
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime",
+            "Documentary"
+        ],
+        "version": 12001,
+        "internalName": "FilmPaket",
+        "description": "4 siteli paket: FilmMakinesi, HDFilmizle, HDFilmKedisi, UltraHDFilmIzle",
+        "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/FilmPaket.cs3",
+        "name": "FilmPaket"
     },
     {
         "iconUrl": "https://www.google.com/s2/favicons?domain=hdfilmizle.to&sz=128",
