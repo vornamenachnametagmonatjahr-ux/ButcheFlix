@@ -1,5 +1,26 @@
 [
     {
+        "iconUrl": "https://www.google.com/s2/favicons?domain=atv.com.tr&sz=128",
+        "fileHash": "sha256-54e565abf02ef3765171cfffd2ba84b3a62d5081cba204113159433812a61fef",
+        "apiVersion": 1,
+        "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
+        "fileSize": 132494,
+        "status": 1,
+        "language": "tr",
+        "authors": [
+            "ButcheFlix"
+        ],
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "version": 12001,
+        "internalName": "ATV",
+        "description": "ATV (atv.com.tr) \u2014 P\u00eavek ile \u00fcretildi",
+        "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/ATV.cs3",
+        "name": "ATV"
+    },
+    {
         "iconUrl": "https://www.google.com/s2/favicons?domain=canlidizi14.org&sz=128",
         "fileHash": "sha256-16472ce422aa2251522aa2ab1dc3fab77e9e3988e41a0c76f7aab1d0b7b22e82",
         "apiVersion": 1,
@@ -43,29 +64,6 @@
         "name": "DDizi"
     },
     {
-        "iconUrl": "https://www.google.com/s2/favicons?domain=canlidizi14.org&sz=128",
-        "fileHash": "sha256-432908004a5eb44ef16c4d0972aed425918cbd511f1705391deeb9bcd8d1afd3",
-        "apiVersion": 1,
-        "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
-        "fileSize": 133519,
-        "status": 1,
-        "language": "tr",
-        "authors": [
-            "ButcheFlix"
-        ],
-        "tvTypes": [
-            "TvSeries",
-            "Movie",
-            "Anime",
-            "Documentary"
-        ],
-        "version": 12001,
-        "internalName": "DiziPaket",
-        "description": "2 siteli paket: CanliDizi14, DDizi",
-        "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/DiziPaket.cs3",
-        "name": "DiziPaket"
-    },
-    {
         "iconUrl": "https://www.google.com/s2/favicons?domain=filmmakinesi.to&sz=128",
         "fileHash": "sha256-64073292c39f091ba7d0f0c5e4848b054ac8fadb3029a9fe5bc92b5600cd5ebb",
         "apiVersion": 1,
@@ -89,11 +87,11 @@
         "name": "FilmMakinesi"
     },
     {
-        "iconUrl": "https://www.google.com/s2/favicons?domain=filmmakinesi.to&sz=128",
-        "fileHash": "sha256-1f5b63169324163bf636a747062c389e96c871ed546a23c6675559ea1fc6b7ab",
+        "iconUrl": "https://www.google.com/s2/favicons?domain=fullhdfilmizlesene.now&sz=128",
+        "fileHash": "sha256-0849389182a11b84332e1cdcd187de176b8579e535e75954492d62d5db1586da",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
-        "fileSize": 135015,
+        "fileSize": 132603,
         "status": 1,
         "language": "tr",
         "authors": [
@@ -101,15 +99,13 @@
         ],
         "tvTypes": [
             "Movie",
-            "TvSeries",
-            "Anime",
-            "Documentary"
+            "TvSeries"
         ],
         "version": 12001,
-        "internalName": "FilmPaket",
-        "description": "4 siteli paket: FilmMakinesi, HDFilmizle, HDFilmKedisi, UltraHDFilmIzle",
-        "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/FilmPaket.cs3",
-        "name": "FilmPaket"
+        "internalName": "FullHDFilmizlesene",
+        "description": "FullHDFilmizlesene (fullhdfilmizlesene.now) \u2014 P\u00eavek ile \u00fcretildi",
+        "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/FullHDFilmizlesene.cs3",
+        "name": "FullHDFilmizlesene"
     },
     {
         "iconUrl": "https://www.google.com/s2/favicons?domain=hdfilmizle.to&sz=128",
