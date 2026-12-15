@@ -9,7 +9,8 @@ Bu depo **Pêvek** uygulamasıyla oluşturuldu. Tarifler `sites/` klasöründe; 
 ## Nuvio
 - Ayarlar → Plugins → depo ekle: `https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/manifest.json`
 
-## Siteler (9)
+## Siteler (10)
+- 4kDizi — https://www.4kdizi.com
 - ATV — https://www.atv.com.tr
 - CanliDizi14 — https://www.canlidizi14.org
 - DDizi — https://www.ddizi.tel
