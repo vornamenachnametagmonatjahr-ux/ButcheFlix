@@ -158,6 +158,27 @@
       "supportsExternalPlayer": true
     },
     {
+      "id": "trdiziizle",
+      "name": "Trdiziizle",
+      "description": "trdiziizle.tv — Pêvek ile üretildi",
+      "version": "12.0.1",
+      "author": "ButcheFlix",
+      "supportedTypes": [
+        "tv"
+      ],
+      "filename": "providers/trdiziizle.js",
+      "enabled": true,
+      "logo": "https://www.google.com/s2/favicons?domain=trdiziizle.tv&sz=128",
+      "contentLanguage": [
+        "tr"
+      ],
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "supportsExternalPlayer": true
+    },
+    {
       "id": "ultrahdfilmizle",
       "name": "UltraHDFilmIzle",
       "description": "ultrahdfilmizle.com — Pêvek ile üretildi",
