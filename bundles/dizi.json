@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "id": "dizi",
+  "name": "Dizi",
+  "sites": ["canlidizi14", "ddizi"],
+  "version": 1
+}

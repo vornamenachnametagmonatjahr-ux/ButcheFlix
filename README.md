@@ -16,3 +16,6 @@ Bu depo **Pêvek** uygulamasıyla oluşturuldu. Tarifler `sites/` klasöründe; 
 - HDFilmizle — https://www.hdfilmizle.to
 - HDFilmKedisi — https://hdfilmkedisi.com
 - UltraHDFilmIzle — https://ultrahdfilmizle.com
+
+## Paketler
+- Dizi: canlidizi14, ddizi
