@@ -108,6 +108,48 @@
         "name": "FullHDFilmizlesene"
     },
     {
+        "iconUrl": "https://www.google.com/s2/favicons?domain=hdfilmcehennemi.nl&sz=128",
+        "fileHash": "sha256-c1f84dbc5c14be98a18dd733da9860585bd8c1a03eb69d5b9b89ecfbca9bdcbc",
+        "apiVersion": 1,
+        "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
+        "fileSize": 132731,
+        "status": 1,
+        "language": "tr",
+        "authors": [
+            "ButcheFlix"
+        ],
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "version": 12001,
+        "internalName": "Hdfilmcehennemi",
+        "description": "Hdfilmcehennemi (hdfilmcehennemi.nl) \u2014 P\u00eavek ile \u00fcretildi",
+        "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/Hdfilmcehennemi.cs3",
+        "name": "Hdfilmcehennemi"
+    },
+    {
+        "iconUrl": "https://www.google.com/s2/favicons?domain=hdfilmcehennemi.land&sz=128",
+        "fileHash": "sha256-86e769cd463f6594e5379c7c9b892d73e576a3cf2b851c4d7c043d86047c9f23",
+        "apiVersion": 1,
+        "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
+        "fileSize": 132690,
+        "status": 1,
+        "language": "tr",
+        "authors": [
+            "ButcheFlix"
+        ],
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "version": 12001,
+        "internalName": "HDFilmcehennemi2",
+        "description": "HDFilmcehennemi (hdfilmcehennemi.land) \u2014 P\u00eavek ile \u00fcretildi",
+        "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/HDFilmcehennemi2.cs3",
+        "name": "HDFilmcehennemi2"
+    },
+    {
         "iconUrl": "https://www.google.com/s2/favicons?domain=hdfilmizle.to&sz=128",
         "fileHash": "sha256-6d81a3183411c2783cd9d722e84c48c2b616a09e9744eb21650021f33c83c465",
         "apiVersion": 1,
