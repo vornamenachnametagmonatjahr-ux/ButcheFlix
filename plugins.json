@@ -154,6 +154,26 @@
         "name": "HDFilmKedisi"
     },
     {
+        "iconUrl": "https://www.google.com/s2/favicons?domain=4kdizi.com&sz=128",
+        "fileHash": "sha256-1e4c41f6e94be51d26e24398277f8f689f2040622cb652f2734a71a453e2fcda",
+        "apiVersion": 1,
+        "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
+        "fileSize": 132342,
+        "status": 1,
+        "language": "tr",
+        "authors": [
+            "ButcheFlix"
+        ],
+        "tvTypes": [
+            "TvSeries"
+        ],
+        "version": 12001,
+        "internalName": "P4kDizi",
+        "description": "4kDizi (4kdizi.com) \u2014 P\u00eavek ile \u00fcretildi",
+        "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/P4kDizi.cs3",
+        "name": "P4kDizi"
+    },
+    {
         "iconUrl": "https://www.google.com/s2/favicons?domain=trdiziizle.tv&sz=128",
         "fileHash": "sha256-d826b77325da98b7831921720c1f4a6e2709488d005d79fc6750391cb6159354",
         "apiVersion": 1,
