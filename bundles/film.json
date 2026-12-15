@@ -1,7 +1,0 @@
-{
-  "schema": 1,
-  "id": "film",
-  "name": "Film",
-  "sites": ["filmmakinesi", "hdfilmizle", "hdfilmkedisi", "ultrahdfilmizle"],
-  "version": 1
-}
