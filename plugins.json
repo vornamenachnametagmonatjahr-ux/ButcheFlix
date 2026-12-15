@@ -1,10 +1,10 @@
 [
     {
         "iconUrl": "https://www.google.com/s2/favicons?domain=canlidizi14.org&sz=128",
-        "fileHash": "sha256-c83c9a9f4142acd917ca33dec832d7b2f2a6ca0c979dd6221bd818d74e57e9c5",
+        "fileHash": "sha256-16472ce422aa2251522aa2ab1dc3fab77e9e3988e41a0c76f7aab1d0b7b22e82",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
-        "fileSize": 132473,
+        "fileSize": 132555,
         "status": 1,
         "language": "tr",
         "authors": [
@@ -16,7 +16,7 @@
             "Anime",
             "Documentary"
         ],
-        "version": 12004,
+        "version": 12005,
         "internalName": "CanliDizi14",
         "description": "CanliDizi14 (canlidizi14.org) \u2014 P\u00eavek ile \u00fcretildi",
         "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/CanliDizi14.cs3",
