@@ -19,6 +19,3 @@ Ayarlar → Plugins → depo ekle: `https://raw.githubusercontent.com/vornamenac
 - **HDFilmKedisi** — https://hdfilmkedisi.com
 - **UltraHDFilmIzle** — https://ultrahdfilmizle.com
 
-## Paketler
-- **Dizi**: canlidizi14, ddizi
-- **Film**: filmmakinesi, hdfilmizle, hdfilmkedisi, ultrahdfilmizle
