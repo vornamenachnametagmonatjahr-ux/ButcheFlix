@@ -1,10 +1,10 @@
 [
     {
         "iconUrl": "https://www.google.com/s2/favicons?domain=atv.com.tr&sz=128",
-        "fileHash": "sha256-54e565abf02ef3765171cfffd2ba84b3a62d5081cba204113159433812a61fef",
+        "fileHash": "sha256-111d1efd5409f3eb7551f06575b64a39afb9e3e4e507afd03792cc27b7227aef",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
-        "fileSize": 132494,
+        "fileSize": 291471,
         "status": 1,
         "language": "tr",
         "authors": [
@@ -14,18 +14,18 @@
             "Movie",
             "TvSeries"
         ],
-        "version": 12001,
+        "version": 23001,
         "internalName": "ATV",
-        "description": "ATV (atv.com.tr) \u2014 P\u00eavek ile \u00fcretildi",
+        "description": "ATV (atv.com.tr) \u2014 P\u00eavek ile \u00fcretildi \u00b7 P\u00eavek ile yap\u0131lm\u0131\u015ft\u0131r",
         "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/ATV.cs3",
         "name": "ATV"
     },
     {
         "iconUrl": "https://www.google.com/s2/favicons?domain=canlidizi14.org&sz=128",
-        "fileHash": "sha256-16472ce422aa2251522aa2ab1dc3fab77e9e3988e41a0c76f7aab1d0b7b22e82",
+        "fileHash": "sha256-789aefb7d70b68ca7aa293a7428de5dc21d4ab4fa5117953b436666cc52bce8e",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
-        "fileSize": 132555,
+        "fileSize": 291557,
         "status": 1,
         "language": "tr",
         "authors": [
@@ -37,18 +37,18 @@
             "Anime",
             "Documentary"
         ],
-        "version": 12005,
+        "version": 23005,
         "internalName": "CanliDizi14",
-        "description": "CanliDizi14 (canlidizi14.org) \u2014 P\u00eavek ile \u00fcretildi",
+        "description": "CanliDizi14 (canlidizi14.org) \u2014 P\u00eavek ile \u00fcretildi \u00b7 P\u00eavek ile yap\u0131lm\u0131\u015ft\u0131r",
         "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/CanliDizi14.cs3",
         "name": "CanliDizi14"
     },
     {
         "iconUrl": "https://www.google.com/s2/favicons?domain=ddizi.tel&sz=128",
-        "fileHash": "sha256-c0d823ccd3562e71561603585270fed9c71dc1e84af34a86b8ad28a17e4be967",
+        "fileHash": "sha256-335c62ea5652935f74d07ff15ccdf3e3d6027bea5ccb63a98e8d07e479691d85",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
-        "fileSize": 132374,
+        "fileSize": 291278,
         "status": 1,
         "language": "tr",
         "authors": [
@@ -57,18 +57,18 @@
         "tvTypes": [
             "TvSeries"
         ],
-        "version": 12001,
+        "version": 23001,
         "internalName": "DDizi",
-        "description": "DDizi (ddizi.tel) \u2014 P\u00eavek ile \u00fcretildi",
+        "description": "DDizi (ddizi.tel) \u2014 P\u00eavek ile \u00fcretildi \u00b7 P\u00eavek ile yap\u0131lm\u0131\u015ft\u0131r",
         "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/DDizi.cs3",
         "name": "DDizi"
     },
     {
         "iconUrl": "https://www.google.com/s2/favicons?domain=filmmakinesi.to&sz=128",
-        "fileHash": "sha256-64073292c39f091ba7d0f0c5e4848b054ac8fadb3029a9fe5bc92b5600cd5ebb",
+        "fileHash": "sha256-a385b668579ef39ca0f09b5731348b82c56945c1b9c763df078271133b4c78a4",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
-        "fileSize": 132772,
+        "fileSize": 291726,
         "status": 1,
         "language": "tr",
         "authors": [
@@ -80,18 +80,18 @@
             "Anime",
             "Documentary"
         ],
-        "version": 12005,
+        "version": 23005,
         "internalName": "FilmMakinesi",
-        "description": "FilmMakinesi (filmmakinesi.to) \u2014 P\u00eavek ile \u00fcretildi",
+        "description": "FilmMakinesi (filmmakinesi.to) \u2014 P\u00eavek ile \u00fcretildi \u00b7 P\u00eavek ile yap\u0131lm\u0131\u015ft\u0131r",
         "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/FilmMakinesi.cs3",
         "name": "FilmMakinesi"
     },
     {
         "iconUrl": "https://www.google.com/s2/favicons?domain=fullhdfilmizlesene.now&sz=128",
-        "fileHash": "sha256-0849389182a11b84332e1cdcd187de176b8579e535e75954492d62d5db1586da",
+        "fileHash": "sha256-b1f8e9a360f6742f3a6743d3a96dd5922371e6cef9518429bc523176c7bbb773",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
-        "fileSize": 132603,
+        "fileSize": 291565,
         "status": 1,
         "language": "tr",
         "authors": [
@@ -101,18 +101,18 @@
             "Movie",
             "TvSeries"
         ],
-        "version": 12001,
+        "version": 23001,
         "internalName": "FullHDFilmizlesene",
-        "description": "FullHDFilmizlesene (fullhdfilmizlesene.now) \u2014 P\u00eavek ile \u00fcretildi",
+        "description": "FullHDFilmizlesene (fullhdfilmizlesene.now) \u2014 P\u00eavek ile \u00fcretildi \u00b7 P\u00eavek ile yap\u0131lm\u0131\u015ft\u0131r",
         "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/FullHDFilmizlesene.cs3",
         "name": "FullHDFilmizlesene"
     },
     {
         "iconUrl": "https://www.google.com/s2/favicons?domain=hdfilmcehennemi.nl&sz=128",
-        "fileHash": "sha256-c1f84dbc5c14be98a18dd733da9860585bd8c1a03eb69d5b9b89ecfbca9bdcbc",
+        "fileHash": "sha256-537775ecd789860af47659f4a73368e77a9d2565bc361ff906205a33ceac8415",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
-        "fileSize": 132731,
+        "fileSize": 291656,
         "status": 1,
         "language": "tr",
         "authors": [
@@ -122,18 +122,18 @@
             "Movie",
             "TvSeries"
         ],
-        "version": 12001,
+        "version": 23001,
         "internalName": "Hdfilmcehennemi",
-        "description": "Hdfilmcehennemi (hdfilmcehennemi.nl) \u2014 P\u00eavek ile \u00fcretildi",
+        "description": "Hdfilmcehennemi (hdfilmcehennemi.nl) \u2014 P\u00eavek ile \u00fcretildi \u00b7 P\u00eavek ile yap\u0131lm\u0131\u015ft\u0131r",
         "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/Hdfilmcehennemi.cs3",
         "name": "Hdfilmcehennemi"
     },
     {
         "iconUrl": "https://www.google.com/s2/favicons?domain=hdfilmcehennemi.land&sz=128",
-        "fileHash": "sha256-86e769cd463f6594e5379c7c9b892d73e576a3cf2b851c4d7c043d86047c9f23",
+        "fileHash": "sha256-b86b6d03c30203be701ec46aaa859d7d8825f3da64e39a2ff4a8e9b96783588f",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
-        "fileSize": 132690,
+        "fileSize": 291622,
         "status": 1,
         "language": "tr",
         "authors": [
@@ -143,18 +143,18 @@
             "Movie",
             "TvSeries"
         ],
-        "version": 12001,
+        "version": 23001,
         "internalName": "HDFilmcehennemi2",
-        "description": "HDFilmcehennemi (hdfilmcehennemi.land) \u2014 P\u00eavek ile \u00fcretildi",
+        "description": "HDFilmcehennemi (hdfilmcehennemi.land) \u2014 P\u00eavek ile \u00fcretildi \u00b7 P\u00eavek ile yap\u0131lm\u0131\u015ft\u0131r",
         "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/HDFilmcehennemi2.cs3",
         "name": "HDFilmcehennemi2"
     },
     {
         "iconUrl": "https://www.google.com/s2/favicons?domain=hdfilmizle.to&sz=128",
-        "fileHash": "sha256-6d81a3183411c2783cd9d722e84c48c2b616a09e9744eb21650021f33c83c465",
+        "fileHash": "sha256-51480ffff9d278c494dc96837223890a4dd03707b7049ad3c489146b8340b1d8",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
-        "fileSize": 132864,
+        "fileSize": 291794,
         "status": 1,
         "language": "tr",
         "authors": [
@@ -166,18 +166,18 @@
             "Anime",
             "Documentary"
         ],
-        "version": 12003,
+        "version": 23003,
         "internalName": "HDFilmizle",
-        "description": "HDFilmizle (hdfilmizle.to) \u2014 P\u00eavek ile \u00fcretildi",
+        "description": "HDFilmizle (hdfilmizle.to) \u2014 P\u00eavek ile \u00fcretildi \u00b7 P\u00eavek ile yap\u0131lm\u0131\u015ft\u0131r",
         "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/HDFilmizle.cs3",
         "name": "HDFilmizle"
     },
     {
         "iconUrl": "https://www.google.com/s2/favicons?domain=hdfilmkedisi.com&sz=128",
-        "fileHash": "sha256-40a84bb052abc41407668f225998fae1950e0c4a871a67b2a97924f34fa108f2",
+        "fileHash": "sha256-cc69ff27264b25cc8ef5165e66de38bf6967f8d6d51468a3cd48699d0b7d9053",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
-        "fileSize": 132700,
+        "fileSize": 291611,
         "status": 1,
         "language": "tr",
         "authors": [
@@ -189,18 +189,18 @@
             "Anime",
             "Documentary"
         ],
-        "version": 12003,
+        "version": 23003,
         "internalName": "HDFilmKedisi",
-        "description": "HDFilmKedisi (hdfilmkedisi.com) \u2014 P\u00eavek ile \u00fcretildi",
+        "description": "HDFilmKedisi (hdfilmkedisi.com) \u2014 P\u00eavek ile \u00fcretildi \u00b7 P\u00eavek ile yap\u0131lm\u0131\u015ft\u0131r",
         "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/HDFilmKedisi.cs3",
         "name": "HDFilmKedisi"
     },
     {
         "iconUrl": "https://www.google.com/s2/favicons?domain=4kdizi.com&sz=128",
-        "fileHash": "sha256-1e4c41f6e94be51d26e24398277f8f689f2040622cb652f2734a71a453e2fcda",
+        "fileHash": "sha256-a9c3f721cbb603ce1d3574c47ef6686b35266394a69e986aaefde754db740986",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
-        "fileSize": 132342,
+        "fileSize": 291254,
         "status": 1,
         "language": "tr",
         "authors": [
@@ -209,18 +209,18 @@
         "tvTypes": [
             "TvSeries"
         ],
-        "version": 12001,
+        "version": 23001,
         "internalName": "P4kDizi",
-        "description": "4kDizi (4kdizi.com) \u2014 P\u00eavek ile \u00fcretildi",
+        "description": "4kDizi (4kdizi.com) \u2014 P\u00eavek ile \u00fcretildi \u00b7 P\u00eavek ile yap\u0131lm\u0131\u015ft\u0131r",
         "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/P4kDizi.cs3",
         "name": "P4kDizi"
     },
     {
         "iconUrl": "https://www.google.com/s2/favicons?domain=trdiziizle.tv&sz=128",
-        "fileHash": "sha256-d826b77325da98b7831921720c1f4a6e2709488d005d79fc6750391cb6159354",
+        "fileHash": "sha256-457424453741a06f7d7f01fdfac4ed214efd9fd746e17d7945646a1a3bd9034f",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
-        "fileSize": 132392,
+        "fileSize": 291349,
         "status": 1,
         "language": "tr",
         "authors": [
@@ -229,18 +229,18 @@
         "tvTypes": [
             "TvSeries"
         ],
-        "version": 12001,
+        "version": 23001,
         "internalName": "Trdiziizle",
-        "description": "Trdiziizle (trdiziizle.tv) \u2014 P\u00eavek ile \u00fcretildi",
+        "description": "Trdiziizle (trdiziizle.tv) \u2014 P\u00eavek ile \u00fcretildi \u00b7 P\u00eavek ile yap\u0131lm\u0131\u015ft\u0131r",
         "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/Trdiziizle.cs3",
         "name": "Trdiziizle"
     },
     {
         "iconUrl": "https://www.google.com/s2/favicons?domain=ultrahdfilmizle.com&sz=128",
-        "fileHash": "sha256-8f3eb4f0734e87e937fe218cc1a1f7bcb732513528c327a703fd38e301fbcaee",
+        "fileHash": "sha256-8e3b22f35384693043515d0a1c8cc2404e32a30ade1c5262b9e867266e4f65a7",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
-        "fileSize": 132701,
+        "fileSize": 291748,
         "status": 1,
         "language": "tr",
         "authors": [
@@ -252,9 +252,9 @@
             "Anime",
             "Documentary"
         ],
-        "version": 12003,
+        "version": 23003,
         "internalName": "UltraHDFilmIzle",
-        "description": "UltraHDFilmIzle (ultrahdfilmizle.com) \u2014 P\u00eavek ile \u00fcretildi",
+        "description": "UltraHDFilmIzle (ultrahdfilmizle.com) \u2014 P\u00eavek ile \u00fcretildi \u00b7 P\u00eavek ile yap\u0131lm\u0131\u015ft\u0131r",
         "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/UltraHDFilmIzle.cs3",
         "name": "UltraHDFilmIzle"
     }
