@@ -18,9 +18,30 @@ data class Recipe(
     val nuvioEnabled: Boolean = true,
     /** Haber/TV sitelerindeki canlı yayın sayfası ({mainUrl} içerebilir). Boşsa sitede canlı yayın yok. */
     val liveUrl: String? = null,
+    /** Kanal listesi (M3U) adresi ({mainUrl} içerebilir). Doluysa site taranmaz: kanallar listeden okunur. */
+    val m3u: String? = null,
+    /** İsteğe bağlı: kullanıcının KENDİ hesabıyla giriş (TARIF.md "auth"). Yoksa site girişsiz taranır. */
+    val auth: AuthRule? = null,
 ) {
     val baseUrl: String get() = mainUrl.trim().trimEnd('/')
 }
+
+/**
+ * Kullanıcının kendi hesabıyla giriş kuralı. `body` ve `loginUrl` içinde {user} ve {pass} yer tutucuları kullanılır
+ * (gövde JSON ise değerler JSON kaçışıyla, değilse adres kodlamasıyla yazılır). Şifre saklanmaz: yalnız oturum çerezi/jetonu.
+ */
+data class AuthRule(
+    val loginUrl: String,
+    val method: String = "POST",
+    val body: String? = null,
+    val headers: Map<String, String> = emptyMap(),
+    /** Başarı ölçütü: yanıt gövdesinde aranan düzenli ifade. Boşsa HTTP 2xx/3xx ve bir çerez ya da jeton gelmesi yeter. */
+    val check: String? = null,
+    /** Giriş yanıtındaki JSON yolu (örn. "data.token"): bulunursa [tokenHeader] ile her isteğe eklenir. */
+    val tokenPath: String? = null,
+    /** Jeton başlığı kalıbı: "Ad: değer", {token} jetonla değişir. */
+    val tokenHeader: String = "Authorization: Bearer {token}",
+)
 
 data class SearchRule(
     val url: String,
@@ -33,6 +54,12 @@ data class SearchRule(
     val year: String? = null,
     /** Yalnız arama isteğine eklenen başlıklar (ör. Cloudflare'i geçen `X-Requested-With: fetch`). */
     val headers: Map<String, String> = emptyMap(),
+    /** `"site"`: liste başka alan adından geliyorsa göreli bağlantılar mainUrl'e göre çözülür (varsayılan: yanıtın adresi). */
+    val base: String? = null,
+    /** JSON kartlarında adres alanı yoksa kullanılacak kalıp: `{mainUrl}/watch/{media_type}/{id}` (kalıpta kartın JSON alanları kullanılır). */
+    val itemUrl: String? = null,
+    /** Kartlar sayfadaki betik değişkenindeyse (`var karsilasmalar=[{…}]`) değişkenin adı; dizi JSON olarak okunur. */
+    val jsonVar: String? = null,
 )
 
 data class MainPageRule(
@@ -60,6 +87,8 @@ data class LoadRule(
     val background: String? = null,
     /** Ayrıntı sayfasındaki "benzer içerikler" kartları. */
     val recommendations: CardRule? = null,
+    /** Ayrıntı JSON uçtan okunuyorsa adres kalıbı: `{mainUrl}/secure/titles/{id}` ({id}, {slug}, {pageUrl}). JSON yanıtı seçicilerle okunur (bkz. Meta.jsonToDom). */
+    val url: String? = null,
 )
 
 /** Kart listesi kuralı (benzer içerikler vb.): başlık/bağlantı/afiş boşsa genel varsayılanlar kullanılır. */
@@ -91,6 +120,16 @@ data class LinkRule(
     val useExtractors: Boolean = true,
     val capturedHosts: List<String> = emptyList(),
     val ajax: List<AjaxRule> = emptyList(),
+    /** Tercih edilen oynatıcılar (alan adı ya da ad parçası): bu sırayla öne alınır. */
+    val prefer: List<String> = emptyList(),
+    /** true ise yalnız [prefer] ile eşleşen oynatıcılar/akışlar döner. */
+    val only: Boolean = false,
+    /** Oynatma isteklerine ve akışlara eklenen başlıklar (Origin/Referer…). */
+    val headers: Map<String, String> = emptyMap(),
+    /** JSON uç zinciri (sunucu listesi → jeton → kaynak). */
+    val chain: List<ChainStep> = emptyList(),
+    /** Sayfa adresine uygulanan düzenli ifade; grupları zincirde {g1}, {g2}… olur. */
+    val chainPage: String? = null,
 ) {
     companion object {
         const val DEFAULT_IFRAME = "iframe@src || iframe@data-src || iframe@data-lazy-src"
@@ -104,6 +143,21 @@ data class LinkRule(
         )
     }
 }
+
+/**
+ * JSON uç zincirinin bir adımı. Adım 1 bir kez, sonrakiler önceki adımın `list` çıktısındaki her değer için ({value}) çalışır.
+ * Yol sözdizimi: `servers[]` (dizi ya da nesnenin değerleri), `data.sources[].url`.
+ */
+data class ChainStep(
+    val url: String,
+    val method: String = "GET",
+    val body: String? = null,
+    val headers: Map<String, String> = emptyMap(),
+    /** Sonraki adıma verilecek değerlerin yolu. */
+    val list: String? = null,
+    /** Son adımda oynatma adreslerinin yolu (boşsa yanıt metni video adresi için taranır). */
+    val result: String? = null,
+)
 
 /** Oynatıcıyı AJAX ile yükleyen siteler için istek kuralı (TARIF.md §2, links.ajax). */
 data class AjaxRule(
@@ -155,7 +209,10 @@ object RecipeCodec {
 
     @Suppress("UNCHECKED_CAST")
     fun fromMap(m: Map<String, Any?>): Recipe {
-        val s = m.obj("search") ?: throw IllegalArgumentException("search bölümü eksik")
+        val m3uUrl = m.str("m3u")
+        // M3U tarifinde arama kuralı yoktur: kanallar listeden okunur, yer tutucu kural yazılır.
+        val s = m.obj("search") ?: if (m3uUrl != null) mapOf("url" to m3uUrl, "item" to "channel", "title" to "@text", "href" to "@href")
+            else throw IllegalArgumentException("search bölümü eksik")
         val load = m.obj("load")
         val links = m.obj("links")
         val ep = load?.obj("episodes")
@@ -179,6 +236,9 @@ object RecipeCodec {
                 href = s.str("href") ?: throw IllegalArgumentException("search.href eksik"),
                 poster = s.str("poster"),
                 year = s.str("year"),
+                base = s.str("base"),
+                itemUrl = s.str("itemUrl"),
+                jsonVar = s.str("jsonVar"),
                 headers = (s["headers"] as? Map<String, Any?>)?.mapNotNull { (k, v) -> v?.let { k to it.toString() } }?.toMap() ?: emptyMap(),
             ),
             mainPage = (m["mainPage"] as? List<Any?>)?.mapNotNull { e ->
@@ -198,6 +258,7 @@ object RecipeCodec {
                 actors = load?.str("actors"),
                 trailer = load?.str("trailer"),
                 background = load?.str("background"),
+                url = load?.str("url"),
                 recommendations = load?.obj("recommendations")?.let { c ->
                     c.str("item")?.let { CardRule(it, c.str("title"), c.str("href"), c.str("poster")) }
                 },
@@ -228,9 +289,32 @@ object RecipeCodec {
                     val url = o.str("url") ?: return@mapNotNull null
                     AjaxRule(item, url, (o.str("method") ?: "POST").uppercase(), o.str("body"), o.str("result"))
                 } ?: emptyList(),
+                prefer = links?.strList("prefer") ?: emptyList(),
+                only = links?.bool("only") ?: false,
+                headers = (links?.get("headers") as? Map<String, Any?>)?.mapNotNull { (k, v) -> v?.let { k to it.toString() } }?.toMap() ?: emptyMap(),
+                chain = (links?.get("chain") as? List<Any?>)?.mapNotNull { e ->
+                    val o = e as? Map<String, Any?> ?: return@mapNotNull null
+                    val url = o.str("url") ?: return@mapNotNull null
+                    ChainStep(url, (o.str("method") ?: "GET").uppercase(), o.str("body"),
+                        (o["headers"] as? Map<String, Any?>)?.mapNotNull { (k, v) -> v?.let { k to it.toString() } }?.toMap() ?: emptyMap(),
+                        o.str("list"), o.str("result"))
+                } ?: emptyList(),
+                chainPage = links?.str("chainPage"),
             ),
             nuvioEnabled = nuvio?.bool("enabled") ?: true,
             liveUrl = m.str("liveUrl"),
+            m3u = m3uUrl,
+            auth = m.obj("auth")?.let { a ->
+                AuthRule(
+                    loginUrl = a.str("loginUrl") ?: throw IllegalArgumentException("auth.loginUrl eksik"),
+                    method = (a.str("method") ?: "POST").uppercase(),
+                    body = a.str("body"),
+                    headers = (a["headers"] as? Map<String, Any?>)?.mapNotNull { (k, v) -> v?.let { k to it.toString() } }?.toMap() ?: emptyMap(),
+                    check = a.str("check"),
+                    tokenPath = a.str("tokenPath"),
+                    tokenHeader = a.str("tokenHeader") ?: "Authorization: Bearer {token}",
+                )
+            },
         )
     }
 
@@ -249,6 +333,7 @@ object RecipeCodec {
             "url" to r.search.url, "method" to r.search.method, "body" to r.search.body,
             "item" to r.search.item, "title" to r.search.title, "href" to r.search.href,
             "poster" to r.search.poster, "year" to r.search.year,
+            "base" to r.search.base, "itemUrl" to r.search.itemUrl, "jsonVar" to r.search.jsonVar,
             "headers" to r.search.headers.ifEmpty { null },
         )
         m["mainPage"] = r.mainPage.map { linkedMapOf("name" to it.name, "url" to it.url, "item" to it.item) }
@@ -263,7 +348,7 @@ object RecipeCodec {
                 )
             },
             "rating" to r.load.rating, "duration" to r.load.duration, "actors" to r.load.actors,
-            "trailer" to r.load.trailer, "background" to r.load.background,
+            "trailer" to r.load.trailer, "background" to r.load.background, "url" to r.load.url,
             "recommendations" to r.load.recommendations?.let {
                 linkedMapOf("item" to it.item, "title" to it.title, "href" to it.href, "poster" to it.poster)
             },
@@ -276,9 +361,22 @@ object RecipeCodec {
             "ajax" to r.links.ajax.map {
                 linkedMapOf("item" to it.item, "url" to it.url, "method" to it.method, "body" to it.body, "result" to it.result)
             },
+            "prefer" to r.links.prefer, "only" to r.links.only,
+            "headers" to r.links.headers.ifEmpty { null },
+            "chain" to r.links.chain.map {
+                linkedMapOf("url" to it.url, "method" to it.method, "body" to it.body, "headers" to it.headers.ifEmpty { null }, "list" to it.list, "result" to it.result)
+            }.ifEmpty { null },
+            "chainPage" to r.links.chainPage,
         )
         m["nuvio"] = linkedMapOf("enabled" to r.nuvioEnabled)
         m["liveUrl"] = r.liveUrl
+        m["m3u"] = r.m3u
+        r.auth?.let { a ->
+            m["auth"] = linkedMapOf(
+                "loginUrl" to a.loginUrl, "method" to a.method, "body" to a.body, "headers" to a.headers.ifEmpty { null },
+                "check" to a.check, "tokenPath" to a.tokenPath, "tokenHeader" to a.tokenHeader,
+            )
+        }
         return m
     }
 
@@ -290,8 +388,16 @@ object RecipeCodec {
         if (!ID_RE.matches(r.id)) errors += "Kimlik yalnız küçük harf ve rakam olmalı (2-40 karakter)."
         if (r.name.isBlank()) errors += "Ad boş olamaz."
         if (!r.baseUrl.startsWith("http://") && !r.baseUrl.startsWith("https://")) errors += "Site adresi http(s):// ile başlamalı."
-        if (!r.search.url.contains("{query}") && !(r.search.body ?: "").contains("{query}")) errors += "Arama adresinde {query} yok."
-        listOf(r.search.item, r.search.title, r.search.href).forEach { if (it.isBlank()) errors += "Arama seçicileri boş olamaz." }
+        if (r.m3u != null) {
+            if (!r.m3u.contains("{mainUrl}") && !r.m3u.startsWith("http")) errors += "Kanal listesi adresi http(s):// ile başlamalı."
+        } else {
+            if (!r.search.url.contains("{query}") && !(r.search.body ?: "").contains("{query}")) errors += "Arama adresinde {query} yok."
+            listOf(r.search.item, r.search.title, r.search.href).forEach { if (it.isBlank()) errors += "Arama seçicileri boş olamaz." }
+        }
+        r.auth?.let { a ->
+            if (!a.loginUrl.startsWith("http") && !a.loginUrl.startsWith("{mainUrl}") && !a.loginUrl.startsWith("/")) errors += "auth.loginUrl http(s):// ya da / ile başlamalı."
+            a.check?.let { c -> runCatching { Regex(c) }.onFailure { errors += "Geçersiz auth.check ifadesi: $c" } }
+        }
         (r.links.videoRegex).forEach { p ->
             runCatching { Regex(p) }.onFailure { errors += "Geçersiz düzenli ifade: $p" }
         }

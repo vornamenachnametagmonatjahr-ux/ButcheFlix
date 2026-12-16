@@ -26,6 +26,8 @@ import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import com.lagradost.cloudstream3.network.CloudflareKiller
 import com.lagradost.nicehttp.NiceResponse
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLDecoder
 import java.net.URLEncoder
 import com.lagradost.cloudstream3.newLiveStreamLoadResponse
@@ -51,7 +53,11 @@ class NiceFetcher : HttpFetcher {
         val host = RecipeEngine.hostOf(request.url)
         suspend fun go(cf: Boolean): NiceResponse {
             val interceptor = if (cf) cloudflare else null
-            return if (request.method == "POST") {
+            val contentType = request.headers.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value.orEmpty()
+            return if (request.method == "POST" && contentType.contains("json", true)) {
+                // JSON gövdeli istek (oynatma API'leri): form alanlarına bölünmez
+                app.post(request.url, headers = request.headers, requestBody = (request.body ?: "").toRequestBody("application/json".toMediaTypeOrNull()), interceptor = interceptor)
+            } else if (request.method == "POST") {
                 val form = (request.body ?: "").split('&').filter { it.contains('=') }.associate {
                     URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
                 }
@@ -65,7 +71,9 @@ class NiceFetcher : HttpFetcher {
             protectedHosts += host
             res = go(true)
         }
-        return HttpResult(res.okhttpResponse.request.url.toString(), res.code, res.text, res.okhttpResponse.header("Content-Type") ?: "")
+        // Kendiliğinden geçilemeyen insan doğrulaması: sayfa kullanıcıya gösterilir (sahte çerez ya da çözücü yok)
+        if (isChallenge(res.code, res.text)) PevekUi.requestVerify(request.url)
+        return HttpResult(res.okhttpResponse.request.url.toString(), res.code, res.text, res.okhttpResponse.header("Content-Type") ?: "", res.cookies.entries.joinToString("; ") { "${it.key}=${it.value}" })
     }
 }
 
@@ -90,7 +98,11 @@ class PevekProvider(private val recipe: Recipe) : MainAPI() {
     private val seriesOnly = supportedTypes.none { it == TvType.Movie }
 
     // Kullanıcı CloudStream'de alan adını değiştirirse yeni adres kullanılsın.
-    private fun engine() = RecipeEngine(recipe.copy(mainUrl = mainUrl), NiceFetcher())
+    // Oturum (kullanıcının kendi girişi ve geçtiği doğrulama çerezi) yalnız sitenin kendi alan adına gider.
+    private fun engine() = RecipeEngine(
+        recipe.copy(mainUrl = mainUrl),
+        SessionFetcher(NiceFetcher(), { RecipeEngine.hostOf(mainUrl) }, { PevekSessions.get(recipe.id, mainUrl) }),
+    )
 
     private val live = "Live" in recipe.types
     private val music = "Music" in recipe.types
@@ -188,7 +200,9 @@ class PevekProvider(private val recipe: Recipe) : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ): Boolean {
-        val result = engine().links(data)
+        val raw = engine().links(data)
+        // YouTube/fragman gömülüleri içerik akışı değildir: yalnız fragman varsa "link yok" sayılır
+        val result = raw.copy(embeds = raw.embeds.filterNot { YOUTUBE.containsMatchIn(it.url) })
         var found = false
         for (s in result.streams) {
             found = true
@@ -199,9 +213,10 @@ class PevekProvider(private val recipe: Recipe) : MainAPI() {
                     url = s.url,
                     type = if (s.isM3u8) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO,
                 ) {
-                    referer = s.referer ?: "$mainUrl/"
+                    // Kanal listesinde (M3U) Referer yalnız listede yazılıysa gönderilir
+                    referer = s.referer ?: if (recipe.m3u != null) "" else "$mainUrl/"
                     quality = s.quality ?: Qualities.Unknown.value
-                    headers = mapOf("User-Agent" to Defaults.USER_AGENT)
+                    headers = mapOf("User-Agent" to Defaults.USER_AGENT) + s.headers
                 },
             )
         }
@@ -219,13 +234,18 @@ class PevekProvider(private val recipe: Recipe) : MainAPI() {
         if (!found) {
             val targets = (result.embeds.map { it.url to (it.referer ?: "$mainUrl/") } + (data.substringBefore("#$TITLE_KEY=").substringBefore("&$TITLE_KEY=") to "$mainUrl/")).distinct().take(3)
             val eng = engine()
+            // Tarayıcıyla yakalamanın toplam süresi sınırlıdır: bulunamıyorsa kullanıcı uzun süre dönen yükleme görmesin
+            val deadline = android.os.SystemClock.elapsedRealtime() + SNIFF_BUDGET_MS
             for ((u, ref) in targets) {
+                val left = deadline - android.os.SystemClock.elapsedRealtime()
+                if (left < 6_000) break
                 // Pêvek'in kendi görünmez tarayıcısı: telefon boyutunda açar, oynatır, giden istekleri toplar.
-                val hits = runCatching { PevekSniffer.sniff(u, ref, Defaults.USER_AGENT) }.onFailure { android.util.Log.w("PevekSniff", "hata: $it") }.getOrDefault(emptyList())
+                val hits = runCatching { PevekSniffer.sniff(u, ref, Defaults.USER_AGENT, minOf(SNIFF_EACH_MS, left)) }.onFailure { android.util.Log.w("PevekSniff", "hata: $it") }.getOrDefault(emptyList())
                 val links = ArrayList<StreamLink>()
                 // Adı video gibi olanlar açılıp doğrulanır (#EXTM3U ya da içinde video); mp4 doğrudan kabul edilir.
-                for (v in hits.filter { PevekSniffer.isVideo(it.url) }.distinctBy { it.url }.take(6)) {
-                    val vRef = v.headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value ?: u
+                for (v in hits.filter { PevekSniffer.isVideo(it.url) && !Ads.isNetwork(it.url) && !Ads.isHint(it.url) }.distinctBy { it.url }.take(6)) {
+                    // İstekte Referer yoksa (sayfa no-referrer ile açılmıştır) akış da Referer'siz istenir
+                    val vRef = v.headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value ?: ""
                     links += if (Regex("\\.mp4(\\?|#|$)", RegexOption.IGNORE_CASE).containsMatchIn(v.url)) listOf(StreamLink(v.url, vRef, false, null, u))
                     else runCatching { eng.probeMedia(v.url, vRef) }.getOrDefault(emptyList())
                     if (links.isNotEmpty()) break
@@ -233,7 +253,9 @@ class PevekProvider(private val recipe: Recipe) : MainAPI() {
                 android.util.Log.i("PevekSniff", "video denemesi: ${links.size} akış")
                 if (links.isEmpty()) {
                     // Video adresi doğrudan görünmedi: yakalanan txt/json/php/api yanıtları açılıp içleri taranır.
-                    for (r in hits.filter { CANDIDATE_REQUEST.containsMatchIn(it.url) && !STATIC_REQUEST.containsMatchIn(it.url) }.distinctBy { it.url }.take(12)) {
+                    // Uzantısız yollar da aday: bazı oynatıcılar yayın listesini ".../m8/<belirteç>" gibi adlarla ister
+                    val cands = hits.filter { (CANDIDATE_REQUEST.containsMatchIn(it.url) || NO_EXT_REQUEST.containsMatchIn(it.url)) && !STATIC_REQUEST.containsMatchIn(it.url) && !AD_PATH.containsMatchIn(it.url) && it.url != u }
+                    for (r in cands.distinctBy { it.url }.take(16)) {
                         val h = r.headers.filterKeys { it.equals("Referer", true) || it.equals("Origin", true) || it.equals("Authorization", true) || it.startsWith("X-", true) }
                         links += runCatching { eng.probeMedia(r.url, h.entries.firstOrNull { it.key.equals("Referer", true) }?.value ?: u, h) }.getOrDefault(emptyList())
                         if (links.isNotEmpty()) break
@@ -250,7 +272,7 @@ class PevekProvider(private val recipe: Recipe) : MainAPI() {
                         ) {
                             referer = vRef
                             quality = l.quality ?: Qualities.Unknown.value
-                            headers = mapOf("User-Agent" to Defaults.USER_AGENT, "Origin" to originOf(vRef))
+                            headers = if (vRef.isEmpty()) mapOf("User-Agent" to Defaults.USER_AGENT) else mapOf("User-Agent" to Defaults.USER_AGENT, "Origin" to originOf(vRef))
                         },
                     )
                     found = true
@@ -264,11 +286,16 @@ class PevekProvider(private val recipe: Recipe) : MainAPI() {
     private fun originOf(u: String): String = Regex("^(https?://[^/?#]+)").find(u)?.groupValues?.get(1) ?: mainUrl
 
     companion object {
+        private val YOUTUBE = Regex("^https?://(www\\.|m\\.)?(youtube\\.com|youtu\\.be|youtube-nocookie\\.com)/", RegexOption.IGNORE_CASE)
+        private const val SNIFF_BUDGET_MS = 30_000L
+        private const val SNIFF_EACH_MS = 20_000L
         private const val TITLE_KEY = "pevekAd"
         private const val LIVE_KEY = "live"
         private const val LIVE_ROW = "Canlı Yayın"
         /** Video olabilecek ama uzantısı belli olmayan istekler (txt, json, php, api…): içleri ayrıca taranır. */
         private val CANDIDATE_REQUEST = Regex("\\.(txt|json|php|ashx|aspx)(\\?|#|$)|/(api|ajax|source|sources|stream|streams|play|playback|playlist|video|hls|live|manifest|embed|get|token)[/?._-]", RegexOption.IGNORE_CASE)
+        private val NO_EXT_REQUEST = Regex("^https?://[^?#]*/[^/.?#]{6,}(\\?|#|$)")
+        private val AD_PATH = Regex("/ads?/|/ads?[?/]|/a/c(\\?|$)|/track|/beacon|/pixel|/log_event|/stats", RegexOption.IGNORE_CASE)
         private val STATIC_REQUEST = Regex("\\.(js|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|otf|map|ts|m4s|aac|vtt|srt)(\\?|#|$)|google|facebook|doubleclick|analytics|histats|yandex|cloudflareinsights", RegexOption.IGNORE_CASE)
     }
 }

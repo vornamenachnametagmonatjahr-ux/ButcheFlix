@@ -3,11 +3,11 @@
 Bu depo **Pêvek** uygulamasıyla oluşturuldu. Tarifler `sites/` klasöründe; GitHub Actions her değişiklikte CloudStream ve Nuvio eklentilerini `builds` dalına derler.
 
 ## CloudStream
-- Depo: `https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/repo.json`
-- Tek dokunuş: [cloudstreamrepo://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/repo.json](cloudstreamrepo://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/repo.json)
+- Depo: `https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/butcheflix/builds/repo.json`
+- Tek dokunuş: [cloudstreamrepo://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/butcheflix/builds/repo.json](cloudstreamrepo://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/butcheflix/builds/repo.json)
 
 ## Nuvio
-- Ayarlar → Plugins → depo ekle: `https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/manifest.json`
+- Ayarlar → Plugins → depo ekle: `https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/butcheflix/builds/manifest.json`
 
 ## Siteler (12)
 - 4kDizi — https://www.4kdizi.com

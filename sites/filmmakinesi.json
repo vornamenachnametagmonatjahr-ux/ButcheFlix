@@ -17,6 +17,9 @@
     "href": "a@href",
     "poster": "img@src",
     "year": "span@text~~^\\(?((?:19|20)\\d{2})\\)?$",
+    "base": null,
+    "itemUrl": null,
+    "jsonVar": null,
     "headers": null
   },
   "mainPage": [
@@ -83,6 +86,7 @@
     "actors": null,
     "trailer": null,
     "background": null,
+    "url": null,
     "recommendations": {
       "item": "div.content > div",
       "title": "img@alt || a@text || @text",
@@ -105,10 +109,16 @@
     "referer": null,
     "useExtractors": true,
     "capturedHosts": [],
-    "ajax": []
+    "ajax": [],
+    "prefer": [],
+    "only": false,
+    "headers": null,
+    "chain": null,
+    "chainPage": null
   },
   "nuvio": {
     "enabled": true
   },
-  "liveUrl": null
+  "liveUrl": null,
+  "m3u": null
 }

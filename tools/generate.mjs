@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // Pêvek üretici: sites/*.json + bundles/*.json  ->  generated/ (CloudStream modülleri) + dist/ (Nuvio + repo.json)
-// Bağımlılık yok. Kullanım: node tools/generate.mjs [--repo kullanici/depo]
+// Bağımlılık yok. Kullanım: node tools/generate.mjs [--repo kullanici/depo] [--live-only]
+// --live-only: yalnız canlı TV (dist/nuvio-live) yeniden üretilir; başka hiçbir çıktıya dokunulmaz (cheerio gerekir).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { imzali, nuvioSarmalayici, kotlinImza } from './imza.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argRepo = (() => { const i = process.argv.indexOf('--repo'); return i > 0 ? process.argv[i + 1] : null; })();
+const liveOnly = process.argv.includes('--live-only');
 const repo = argRepo || process.env.GITHUB_REPOSITORY || 'kullanici/pevek-eklentileri';
 const [owner, repoName] = repo.split('/');
 const rawBase = `https://raw.githubusercontent.com/${owner}/${repoName}/builds`;
@@ -29,12 +32,17 @@ for (const f of listJson(path.join(root, 'sites'))) {
   try {
     const r = readJson(f);
     const miss = ['id', 'name', 'mainUrl'].filter(k => !r[k]);
-    if (!r.search) miss.push('search');
-    else ['url', 'item', 'title', 'href'].forEach(k => { if (!r.search[k]) miss.push('search.' + k); });
+    // Kanal listesi (m3u) tarifinde arama kuralı yazılmayabilir
+    if (!r.search && !r.m3u) miss.push('search');
+    else if (r.search) ['url', 'item', 'title', 'href'].forEach(k => { if (!r.search[k]) miss.push('search.' + k); });
     if (miss.length) throw new Error('eksik alan: ' + miss.join(', '));
     if (!/^[a-z0-9]{2,40}$/.test(r.id)) throw new Error('id yalnız küçük harf/rakam olmalı');
     if (sites.has(r.id)) throw new Error('aynı id iki kez: ' + r.id);
     (r.links?.videoRegex || []).forEach(p => new RegExp(p));
+    if (r.auth) {
+      if (typeof r.auth.loginUrl !== 'string' || !r.auth.loginUrl) throw new Error('auth.loginUrl eksik');
+      if (r.auth.check) new RegExp(r.auth.check);
+    }
     sites.set(r.id, r);
   } catch (e) {
     errors.push(`${path.basename(f)}: ${e.message}`);
@@ -54,6 +62,16 @@ for (const f of listJson(path.join(root, 'bundles'))) {
 }
 if (errors.length) {
   console.error('Hatalı dosyalar atlandı:\n  ' + errors.join('\n  '));
+}
+
+// ---------- yalnız canlı TV (zamanlanmış yenileme) ----------
+if (liveOnly) {
+  const { buildNuvioLive, isLiveRecipe } = await import('./nuvio-live.mjs');
+  const liveRecipes = [...sites.values()].filter(isLiveRecipe);
+  if (!liveRecipes.length) { console.log('Canlı tarif yok.'); process.exit(0); }
+  const res = await buildNuvioLive({ root, recipes: liveRecipes, cfg, owner, repoName, distDir: path.join(root, 'dist') });
+  console.log(JSON.stringify({ nuvioLive: res }));
+  process.exit(res.written ? 0 : 3);
 }
 
 // ---------- yardımcılar ----------
@@ -79,6 +97,7 @@ const csAdapter = path.join(root, 'engine', 'cloudstream', 'PevekProvider.kt');
 const coreFiles = fs.readdirSync(coreDir).filter(f => f.endsWith('.kt')).map(f => [f, fs.readFileSync(path.join(coreDir, f), 'utf8')]);
 coreFiles.push(['PevekProvider.kt', fs.readFileSync(csAdapter, 'utf8')]);
 coreFiles.push(['PevekSniffer.kt', fs.readFileSync(path.join(root, 'engine', 'cloudstream', 'PevekSniffer.kt'), 'utf8')]);
+coreFiles.push(['PevekUi.kt', fs.readFileSync(path.join(root, 'engine', 'cloudstream', 'PevekUi.kt'), 'utf8')]);
 
 // ---------- CloudStream modülleri ----------
 const genDir = path.join(root, 'generated');
@@ -98,7 +117,7 @@ function emitModule(mod, title, recipes, version, description) {
 version = ${pluginVersion(version)}
 
 cloudstream {
-    description = ${ktStr(description)}
+    description = ${ktStr(imzali(description))}
     authors = listOf(${ktStr(cfg.author || owner)})
     status = 1
     tvTypes = listOf(${(types.length ? types : ['Movie', 'TvSeries']).map(ktStr).join(', ')})
@@ -115,7 +134,10 @@ android {
   for (const [name, text] of coreFiles) {
     write(path.join(srcDir, name), text.replace(/package com\.pevek\.core/g, 'package ' + pkg).replace(/com\.pevek\.core\./g, pkg + '.'));
   }
-  const b64 = recipes.map(r => ktStr(Buffer.from(JSON.stringify(r), 'utf8').toString('base64')));
+  const ik = kotlinImza(pkg, recipes.map(r => r.id));
+  write(path.join(srcDir, 'PvSig.kt'), ik.sig);
+  write(path.join(srcDir, 'PvSigned.kt'), ik.signed);
+  const b64 = recipes.map(r => `Triple(${ktStr(r.id)}, 0x${ik.hiOf(r.id).toString(16).toUpperCase()}, ${ktStr(Buffer.from(JSON.stringify(r), 'utf8').toString('base64'))})`);
   write(path.join(srcDir, mod + 'Plugin.kt'), `package ${pkg}
 
 import android.content.Context
@@ -129,10 +151,19 @@ class ${mod}Plugin : Plugin() {
         ${b64.join(',\n        ')},
     )
 
+    private val tail = intArrayOf(${ik.tail.join(', ')})
+
     override fun load(context: Context) {
-        for (encoded in recipes) {
+        // Dişli: her site için insan doğrulaması sayfası ve (tarifte auth varsa) kendi hesabınla giriş
+        openSettings = { ctx ->
+            PevekUi.showSettings(ctx, recipes.mapNotNull { r ->
+                runCatching { RecipeCodec.fromJson(String(android.util.Base64.decode(r.third, android.util.Base64.DEFAULT), Charsets.UTF_8)) }.getOrNull()
+            })
+        }
+        for ((id, hi, encoded) in recipes) {
+            if (!PvSig.ok(id, hi, tail)) continue
             val json = String(android.util.Base64.decode(encoded, android.util.Base64.DEFAULT), Charsets.UTF_8)
-            registerMainAPI(PevekProvider(RecipeCodec.fromJson(json)))
+            registerMainAPI(PvSigned(PevekProvider(RecipeCodec.fromJson(json)), id, hi, tail))
         }
     }
 }
@@ -157,18 +188,11 @@ const scrapers = [];
 for (const r of sites.values()) {
   if (r.nuvio && r.nuvio.enabled === false) continue;
   const file = `providers/${r.id}.js`;
-  write(path.join(distDir, file), `/* ${r.name} — Pêvek ile üretildi. Kaynak: sites/${r.id}.json */
+  write(path.join(distDir, file), `/* ${r.name} — Pêvek ile yapılmıştır. Kaynak: sites/${r.id}.json */
 var PEVEK_RECIPE = ${JSON.stringify(r)};
 var PEVEK_TMDB_KEY = ${JSON.stringify(cfg.tmdbApiKey || '')};
 ${engineJs}
-var __pevekProvider = null;
-module.exports = {
-  getStreams: function (tmdbId, mediaType, season, episode) {
-    if (!__pevekProvider) __pevekProvider = createPevekProvider(PEVEK_RECIPE);
-    return __pevekProvider.getStreams(tmdbId, mediaType, season, episode);
-  }
-};
-`);
+${nuvioSarmalayici(r.id)}`);
   const types = r.types || ['Movie', 'TvSeries'];
   const supported = [];
   if (types.some(t => /Movie/.test(t))) supported.push('movie');
@@ -176,7 +200,7 @@ module.exports = {
   scrapers.push({
     id: r.id,
     name: r.name,
-    description: `${hostOf(r.mainUrl)} — Pêvek ile üretildi`,
+    description: imzali(`${hostOf(r.mainUrl)} — Pêvek ile üretildi`),
     version: `${ENGINE_VERSION}.0.${Number(r.version) || 1}`,
     author: cfg.author || owner,
     supportedTypes: supported.length ? supported : ['movie', 'tv'],
@@ -186,6 +210,8 @@ module.exports = {
     contentLanguage: [r.lang || 'tr'],
     formats: ['m3u8', 'mp4'],
     supportsExternalPlayer: true,
+    // Tarifte auth varsa Nuvio'da ayar penceresi (e-posta/şifre) açılır
+    ...(r.auth ? { hasSettings: true } : {}),
   });
 }
 const now = new Date();
@@ -193,20 +219,20 @@ const stamp = `${now.getUTCFullYear()}.${now.getUTCMonth() + 1}.${now.getUTCDate
 write(path.join(distDir, 'manifest.json'), JSON.stringify({
   name: cfg.repoName,
   version: stamp,
-  description: cfg.description,
+  description: imzali(cfg.description),
   author: cfg.author || owner,
   scrapers,
 }, null, 2));
 write(path.join(distDir, 'repo.json'), JSON.stringify({
   name: cfg.repoName,
-  description: cfg.description,
+  description: imzali(cfg.description),
   manifestVersion: 1,
   pluginLists: [`${rawBase}/plugins.json`],
 }, null, 2));
 const csLink = `cloudstreamrepo://raw.githubusercontent.com/${owner}/${repoName}/builds/repo.json`;
 write(path.join(distDir, 'README.md'), `# ${cfg.repoName}
 
-${cfg.description}
+${imzali(cfg.description)}
 
 ## CloudStream
 Depo adresi: \`${rawBase}/repo.json\`
@@ -221,5 +247,19 @@ ${bundles.length ? '\n## Paketler\n' + bundles.map(b => `- **${b.name}**: ${b.si
 `);
 
 const summary = { repo, sites: sites.size, bundles: bundles.length, cloudstreamModules: csModules, nuvioProviders: scrapers.length, errors };
+
+// ---------- Nuvio canlı TV (Stremio biçimli ek eklenti) ----------
+// Canlı/m3u tarifi yoksa bu bölüm hiçbir şey yazmaz ve yukarıdaki çıktılar aynen kalır.
+{
+  const { buildNuvioLive, isLiveRecipe } = await import('./nuvio-live.mjs');
+  const liveRecipes = [...sites.values()].filter(isLiveRecipe);
+  if (liveRecipes.length) {
+    const res = await buildNuvioLive({ root, recipes: liveRecipes, cfg, owner, repoName, distDir });
+    summary.nuvioLive = res;
+    if (res.written) {
+      fs.appendFileSync(path.join(distDir, 'README.md'), `\n## Nuvio canlı TV\nAyarlar → Eklentiler (Addons) bölümüne ekleyin: \`${rawBase}/nuvio-live/manifest.json\`\n`);
+    }
+  }
+}
 write(path.join(distDir, 'pevek-build.json'), JSON.stringify(Object.assign({ builtAt: now.toISOString() }, summary), null, 2));
 console.log(JSON.stringify(summary, null, 2));

@@ -27,20 +27,33 @@ object PevekSniffer {
 
     private val VIDEO = Regex("\\.(m3u8|mpd)(\\?|#|$)|\\.mp4(\\?|#|$)|master\\.(m3u8|txt)|/manifest|/playlist|/(stream|nm|master|playlist|hls|m3u8?|video|source)\\.php\\?", RegexOption.IGNORE_CASE)
     private val LIB = Regex("\\.(js|css|map)(\\?|#|$)", RegexOption.IGNORE_CASE)
-    private val ADS = Regex("(doubleclick|googlesyndication|googletagmanager|google-analytics|adservice|adsystem|popads|propeller|histats|yandex\\.ru/metrika|mc\\.yandex|facebook|hotjar|clarity\\.ms|onesignal|cloudflareinsights|disqus|a-ads)", RegexOption.IGNORE_CASE)
+    private val ADS = Regex("(doubleclick|googlesyndication|googletagmanager|google-analytics|adservice|adsystem|popads|propeller|histats|yandex\\.ru/metrika|mc\\.yandex|facebook|hotjar|clarity\\.ms|onesignal|cloudflareinsights|disqus|a-ads|imasdk|googleadservices|adsterra|exoclick|exosrv|juicyads|adcash|clickadu|hilltopads|monetag|taboola|adnxs|admaven|onclickads|parklogic|youtube|youtu\\.be|ytimg|googlevideo|ggpht)", RegexOption.IGNORE_CASE)
 
     fun isVideo(u: String) = (VIDEO.containsMatchIn(u) || RecipeEngine.isAudio(u)) && !LIB.containsMatchIn(u)
 
-    private const val CLICK_JS = """
+    /**
+     * Sayfada çalışır. Dönüş: "PLAY" (video oynuyor), "x,y" (dokunulacak nokta, CSS px) ya da boş.
+     * [n]: tur sayısı; kaynak/parça sekmeleri (.psec, .pgrup, data-fid) her turda sıradaki sekmeye basılarak gezilir.
+     */
+    private fun clickJs(n: Int) = """
 (function(){
+  var pl = false;
+  try { document.querySelectorAll('video').forEach(function(v){ if (v.currentTime > 0 || (!v.paused && v.readyState > 2)) pl = true; }); } catch(e){}
+  if (pl) return 'PLAY';
   try { document.querySelectorAll('video').forEach(function(v){ v.muted = true; var p = v.play && v.play(); if (p && p.catch) p.catch(function(){}); }); } catch(e){}
   var sel = ['.vjs-big-play-button','.jw-icon-display','.plyr__control--overlaid','.play-button','.btn-play','#play','.play','[class*=play-btn]','[class*=playbtn]','[aria-label*=Play i]','[aria-label*=Oynat i]','.fp-play','.dplayer-mobile-play','button[class*=play]','a[class*=play]','div[class*=play]'];
   sel.forEach(function(s){ try { var e = document.querySelector(s); if (e) e.click(); } catch(e){} });
+  try { var tabs = document.querySelectorAll('.psec, .pgrup, [data-fid]'); if (tabs.length > $n && $n > 0) tabs[$n].click(); } catch(e){}
   var best = null, area = 0;
   document.querySelectorAll('iframe').forEach(function(f){ var r = f.getBoundingClientRect(); var a = r.width * r.height; if (a > area && r.width > 120 && r.height > 80) { area = a; best = r; } });
-  if (!best) return '';
+  if (!best) return (window.innerWidth / 2) + ',' + (window.innerHeight / 2);
   return (best.left + best.width / 2) + ',' + (best.top + best.height / 2);
 })()"""
+
+    private fun baseDomain(u: String): String =
+        Regex("^https?://([^/:?#]+)", RegexOption.IGNORE_CASE).find(u)?.groupValues?.get(1)?.lowercase()?.split('.')?.takeLast(2)?.joinToString(".").orEmpty()
+
+    fun appContextOrNull(): Context? = appContext()
 
     /** Uygulama bağlamı: CloudStream sürümünden bağımsız (eski sürümlerde com.lagradost.api.getContext yok). */
     private fun appContext(): Context? {
@@ -72,6 +85,8 @@ object PevekSniffer {
                 var done = false
                 var videoSeen = false
                 var clicking = false
+                // İlk sayfa yüklendikten sonra başka siteye kendiliğinden geçiş (park edilmiş alan adı, bahis/reklam yönlendirmesi) engellenir
+                var loadedOnce = false
                 fun finish() {
                     if (done) return
                     done = true
@@ -91,10 +106,16 @@ object PevekSniffer {
                     }
                 }
                 fun click(round: Int) {
-                    if (done || round > 4) return
-                    wv.evaluateJavascript(CLICK_JS) { raw ->
-                        val p = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty().split(',').mapNotNull { it.toFloatOrNull() }
-                        if (p.size == 2) tap(p[0], p[1])
+                    if (done || round > 6) return
+                    wv.evaluateJavascript(clickJs(round)) { raw ->
+                        val txt = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
+                        if (txt == "PLAY") {
+                            // Video oynuyor: istekler toplandı, kısa süre sonra bitir
+                            if (!videoSeen) { videoSeen = true; handler.postDelayed({ finish() }, 1500) }
+                        } else {
+                            val p = txt.split(',').mapNotNull { it.toFloatOrNull() }
+                            if (p.size == 2) tap(p[0], p[1])
+                        }
                     }
                     handler.postDelayed({ click(round + 1) }, 3500)
                 }
@@ -112,9 +133,13 @@ object PevekSniffer {
                     }
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                         val u = request?.url?.toString() ?: return true
-                        return !u.startsWith("http") || ADS.containsMatchIn(u) || (request.isForMainFrame && request.hasGesture())
+                        if (!u.startsWith("http") || ADS.containsMatchIn(u)) return true
+                        // Dokunuştan sonraki sayfa içi geçiş (örn. kapak -> oynatıcı) serbest; başka siteye dokunuşla gidiş (reklam) engelli
+                        val cross = request.isForMainFrame && baseDomain(u) != baseDomain(view?.url ?: url)
+                        return cross && (request.hasGesture() || loadedOnce)
                     }
                     override fun onPageFinished(view: WebView?, u: String?) {
+                        loadedOnce = true
                         if (clicking) return
                         clicking = true
                         handler.postDelayed({ click(0) }, 1500)
