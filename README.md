@@ -1,6 +1,6 @@
 # ButcheFlix
 
-Pêvek ile üretilmiş CloudStream ve Nuvio eklentileri
+Pêvek ile üretilmiş CloudStream ve Nuvio eklentileri · Pêvek ile yapılmıştır
 
 ## CloudStream
 Depo adresi: `https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/repo.json`
