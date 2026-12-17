@@ -57,19 +57,40 @@ data class StreamLink(
     val sourcePage: String,
     /** Akışı açarken gereken ek başlıklar (M3U listelerindeki Referer/User-Agent satırları). */
     val headers: Map<String, String> = emptyMap(),
+    /** Motor 24: akışın geldiği seçenek (ses dili: "Hindi", "Tamil"); oynatıcı listesinde adın yanında görünür. */
+    val label: String? = null,
 )
 
-data class Embed(val url: String, val referer: String)
+/** [main] (Motor 27): sayfanın asıl videosu YouTube'da duruyor (fragman değil); CloudStream YouTube çıkarıcısına verilir. */
+data class Embed(val url: String, val referer: String, val main: Boolean = false)
 
-data class LinkResult(val streams: List<StreamLink>, val embeds: List<Embed>, val visitedPages: List<String>)
+/** [subtitles] (Motor 27): sayfaların ve çözücü yanıtlarının verdiği altyazılar ([Subs]). */
+data class LinkResult(val streams: List<StreamLink>, val embeds: List<Embed>, val visitedPages: List<String>, val subtitles: List<SubtitleLink> = emptyList())
 
 /**
  * Tarif motoru. CloudStream sağlayıcısı ve Pêvek uygulamasındaki test ekranı bu sınıfı kullanır.
  * engine.js (Nuvio) aynı algoritmanın JS kopyasıdır.
  */
-class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
+class RecipeEngine(val recipe: Recipe, httpIn: HttpFetcher) {
 
     private val base = recipe.baseUrl
+
+    /** Motor 25: sitenin herkese verdiği oturum/yaş onayı çerezleri sonraki isteklere taşınır ([PublicCookies]). */
+    private val subSink = LinkedHashMap<String, SubtitleLink>()
+    @Volatile private var subOn = false
+    private val http: HttpFetcher = object : HttpFetcher {
+        private val inner = PublicCookies(httpIn, hostOf(recipe.baseUrl))
+        override suspend fun fetch(request: HttpRequest): HttpResult {
+            val res = inner.fetch(request)
+            // Motor 27: bağlantı toplanırken gelen her metin yanıtı altyazı için taranır (oynatıcı sayfaları, çözücü API'leri)
+            if (subOn && res.code < 400 && res.body.isNotEmpty() && !res.contentType.startsWith("video/") && !res.contentType.startsWith("audio/")) {
+                runCatching { Subs.scan(res.body, res.url.ifBlank { request.url }) }.getOrNull()?.forEach { s ->
+                    synchronized(subSink) { if (subSink.size < 40) subSink.putIfAbsent(s.url, s) }
+                }
+            }
+            return res
+        }
+    }
     private val resolvers = Resolvers(http, ::headersFor)
 
     fun fill(template: String, query: String? = null, page: Int? = null): String {
@@ -89,6 +110,7 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
         h["Accept-Language"] = "tr-TR,tr;q=0.9,en;q=0.8"
         h.putAll(recipe.headers)
         if (referer != null && referer.isNotEmpty()) h["Referer"] = referer
+        else if (referer != null) h.keys.removeAll { it.equals("Referer", true) } // boş Referer: hiç gönderme (no-referrer oynatıcılar)
         return h
     }
 
@@ -289,6 +311,14 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
     // ---------------- bağlantılar ----------------
 
     suspend fun links(pageUrl: String, maxPages: Int = 16): LinkResult {
+        synchronized(subSink) { subSink.clear() }
+        subOn = true
+        val r = try { linksCore(pageUrl, maxPages) } finally { subOn = false }
+        val subs = synchronized(subSink) { subSink.values.toList() }
+        return if (subs.isEmpty() || r.streams.isEmpty() && r.embeds.isEmpty()) r else r.copy(subtitles = subs)
+    }
+
+    private suspend fun linksCore(pageUrl: String, maxPages: Int): LinkResult {
         if (isM3u) {
             // Kanal listesi: adres doğrudan yayındır, başlıklar adresin parçasından gelir
             val (u, h) = M3u.split(pageUrl)
@@ -303,16 +333,22 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
         // Kartın adresi doğrudan HLS yayını (data-stream="https://…/mono.m3u8?sign=…"): sunucu sayfa isteğini reddetse de yayın budur
         if (DIRECT_HLS.containsMatchIn(pageUrl) && pageUrl.startsWith("http") && !Ads.isHint(pageUrl) && !Ads.isNetwork(pageUrl))
             return LinkResult(listOf(StreamLink(pageUrl, firstReferer, true, qualityOf(pageUrl), firstReferer)), emptyList(), listOf(pageUrl))
-        data class Job(val url: String, val referer: String, val depth: Int)
+        data class Job(val url: String, val referer: String, val depth: Int, val label: String? = null)
         // İç içe oynatıcı zinciri (site → SetPlay → FastPlay → iç çerçeve) için en az 3 seviye izlenir
         val followDepth = rule.followDepth.coerceIn(3, 4)
         val queue = ArrayDeque<Job>()
         queue += Job(pageUrl, firstReferer, 0)
 
         var alternativesAdded = false
+        // Etiketli çerçevenin (dil seçeneği) sayfasından çıkan akışlar etiketi taşır
+        var curLabel: String? = null
+        val tagged = HashSet<String>()
+        fun tag() { for (k in streams.keys.toList()) if (tagged.add(k) && curLabel != null) streams[k]?.let { if (it.label == null) streams[k] = it.copy(label = curLabel) } }
         suspend fun drain() {
         while (queue.isNotEmpty() && visited.size < maxPages) {
+            tag()
             val job = queue.removeFirst()
+            curLabel = job.label
             if (!visited.add(job.url)) continue
             val reqHeaders = headersFor(job.referer) + resolvers.requestHeaders(job.url, job.depth)
             val res0 = runCatching { http.fetch(HttpRequest(job.url, "GET", reqHeaders)) }.getOrNull() ?: continue
@@ -347,13 +383,18 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
                 }
             }
 
+            // Motor 24: oynatıcı sayfası <meta name="referrer" content="no-referrer"> diyorsa kendi videosu Referer'siz istenir
+            // (Yandex Disk vb. CDN'ler yabancı Referer'i 403 ile reddeder; tarayıcı da göndermez)
+            val noRef = job.depth > 0 && doc.select("meta[name=referrer]").any { it.attr("content").trim().lowercase() in NO_REFERRER_POLICY }
             for (u in findVideoUrls(body, doc, loc)) {
-                if (!streams.containsKey(u)) streams[u] = StreamLink(u, loc, isM3u8(u), qualityOf(u), loc)
+                if (!streams.containsKey(u)) streams[u] = StreamLink(u, if (noRef) "" else loc, isM3u8(u), qualityOf(u), loc)
             }
             for (f in knownPlayers(body, loc, job.referer)) if (!streams.containsKey(f.url)) streams[f.url] = f
             // Oynatıcı çözücüleri (ContentX, CloseLoad/Rapid, bePlayer, getVideo, scx…): akışlar ve gizli çerçeveler
-            val resolved = resolvers.resolve(body, doc, loc, job.referer, job.depth, revealed(body))
-            for (f in resolved.streams) {
+            val resolved = resolvers.resolve(body, doc, loc, job.referer, job.depth, revealed(body), job.url)
+            for (f0 in resolved.streams) {
+                // no-referrer sayfanın çözücü akışı: Referer gönderilmez; düz dosyada Origin de yoktur (HLS XHR'sinde Origin kalır)
+                val f = if (noRef && f0.referer?.startsWith("http") == true && f0.headers.keys.none { it.equals("Referer", true) }) f0.copy(referer = "", headers = if (f0.isM3u8) f0.headers else f0.headers - "Origin") else f0
                 val have = streams[f.url]
                 // Çözücü başlıklı (Referer/Origin) akış verdiyse, aynı adresi başlıksız bulan genel taramanın yerine geçer
                 if (have == null || (have.headers.isEmpty() && f.headers.isNotEmpty())) streams[f.url] = f
@@ -361,7 +402,7 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
             // Oynatıcı sayfası başka adrese yönleniyorsa (Voe vb.) oraya da git
             if (job.depth > 0) Players.REDIRECT.find(body)?.let { m ->
                 val to = m.groupValues[1].ifEmpty { m.groupValues[2] }
-                if (to.startsWith("http") && to !in visited && !isJunk(to)) queue.addFirst(Job(to, job.referer, job.depth))
+                if (to.startsWith("http") && to.substringAfter("://").trimEnd('/').contains('/') && to !in visited && !isJunk(to)) queue.addFirst(Job(to, job.referer, job.depth, job.label))
             }
 
             val frames = Sel.all(doc, rule.iframe, loc).filter { it.startsWith("http") }.toMutableList()
@@ -370,6 +411,34 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
             doc.select("[data-yt-id], [data-youtube-id], [data-ytid]").forEach { e ->
                 val id = e.attr("data-yt-id").ifBlank { e.attr("data-youtube-id") }.ifBlank { e.attr("data-ytid") }
                 if (YT_ID.matches(id)) "https://www.youtube.com/watch?v=$id".let { if (it !in frames) frames += it }
+            }
+            // Motor 27: oynatıcı adresi adında canlı/oynatıcı geçen veri niteliğinde: data-canli-src="https://…/embed/tv/kanal26"
+            doc.select("[data-canli-src], [data-live-src], [data-live-url], [data-canli-url], [data-yayin-src], [data-player-src], [data-embed-src], [data-iframe-src]").take(6).forEach { e ->
+                for (a in e.attributes()) {
+                    if (!DATA_LIVE_ATTR.matches(a.key)) continue
+                    val v = Sel.absolutize(loc, a.value.trim())
+                    if (v.startsWith("http") && v !in frames && EMBED_JSON_SRC_HINT.containsMatchIn(v) && !JS_FRAME_NOT.containsMatchIn(v)) frames += v
+                }
+            }
+            // Motor 27: kaynak listesi bir öğenin JSON niteliğinde: data-sources='[{"label":"…","type":"embed","value":"https://…"}]' (fullhdfilm.org)
+            doc.select("[data-sources], [data-players], [data-embeds], [data-servers], [data-videos]").take(4).forEach { e ->
+                for (a in DATA_SOURCE_ATTRS) {
+                    val raw = e.attr(a).trim()
+                    if (!(raw.startsWith("[") || raw.startsWith("{"))) continue
+                    val root = runCatching { MiniJson.parse(raw) }.getOrNull() ?: continue
+                    fun walk(n: Any?, d: Int) {
+                        if (d > 4) return
+                        when (n) {
+                            is Map<*, *> -> n.forEach { (k, v) ->
+                                if (v is String && k.toString().lowercase() in DATA_SOURCE_KEYS) {
+                                    Sel.absolutize(loc, v.replace("\\/", "/")).takeIf { it.startsWith("http") && it !in frames && !JS_FRAME_NOT.containsMatchIn(it) }?.let { frames += it }
+                                } else walk(v, d + 1)
+                            }
+                            is List<*> -> n.take(12).forEach { walk(it, d + 1) }
+                        }
+                    }
+                    walk(root, 0)
+                }
             }
             // Kaynak listesi base64 ile saklı: <option value="PGlmcmFtZS…"> (AnimeStream teması vb.)
             doc.select("option[value], [data-em]").take(30).forEach { e ->
@@ -411,6 +480,14 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
                 if (m.groupValues[1] == "src" && !EMBED_JSON_SRC_HINT.containsMatchIn(v)) return@forEach
                 if (!JS_FRAME_NOT.containsMatchIn(v)) Sel.absolutize(loc, v).takeIf { it.startsWith("http") && it !in frames }?.let { frames += it }
             }
+            // Vizyon teması: <script class="vz-player__config">{"sources":[{"url":"https://…"}],"ads":{…}}</script>. Yalnız "sources" alınır; "ads" (ön gösterim) atlanır
+            doc.select("script.vz-player__config").take(2).forEach { sc ->
+                val arr = VZ_SOURCES.find(sc.data())?.groupValues?.get(1) ?: return@forEach
+                VZ_SRC_URL.findAll(arr).take(12).forEach { m ->
+                    val v = m.groupValues[1].replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
+                    if (!Ads.isAdMedia(v) && !JS_FRAME_NOT.containsMatchIn(v)) Sel.absolutize(loc, v).takeIf { it.startsWith("http") && it !in frames }?.let { frames += it }
+                }
+            }
             doc.select("meta[itemprop=embedUrl], link[itemprop=embedUrl], meta[property=og:video:url], meta[property=og:video:secure_url]").take(4).forEach { e ->
                 Sel.absolutize(loc, e.attr("content").ifBlank { e.attr("href") }.trim()).takeIf { it.startsWith("http") && it !in frames }?.let { frames += it }
             }
@@ -424,6 +501,13 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
             JS_FRAME_SRC.findAll(body).take(8).forEach { m ->
                 val v = m.groupValues[1].replace("\\/", "/")
                 if (!JS_FRAME_NOT.containsMatchIn(v)) Sel.absolutize(loc, v).takeIf { it.startsWith("http") && it !in frames }?.let { frames += it }
+            }
+            // Motor 27: oynatıcı adresi betik değişkeninde: mainVideoUrl = String("https://oynatici/embed/movie?tmdb=1") (4kdizi)
+            SCRIPT_VAR_EMBED.findAll(doc.select("script:not([src])").joinToString("\n") { it.data() }).take(8).forEach { m ->
+                val name = m.groupValues[1]
+                val v = m.groupValues[2].replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
+                if (SCRIPT_VAR_NOT.containsMatchIn(name) || !EMBED_JSON_SRC_HINT.containsMatchIn(v) || JS_FRAME_NOT.containsMatchIn(v)) return@forEach
+                if (v !in frames) frames += v
             }
             if (job.depth == 0 && rule.ajax.isNotEmpty()) {
                 for (u in runAjax(doc, loc)) {
@@ -448,19 +532,22 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
                 Ads.trailerIds(body, known, ldTexts)
             } else emptySet()
             frames.removeAll { f -> f in adFrames || Ads.youtubeId(f)?.let { it in trailers } == true }
+            val ytMain = if (frames.any { Ads.youtubeId(it) != null }) mainYoutubeIds(doc, loc, frames) else emptySet()
             for (f0 in prioritize(frames)) {
                 if ('\\' in f0) continue // kaçış karakterli (çözülmemiş JSON) adres geçerli bir çerçeve değildir
                 val f = resolvers.fixFrame(f0)
-                if (looksLikeVideo(f) || hostOf(f) in rule.capturedHosts && isMediaUrl(f)) {
+                // Motor 27: yakalanan sunucudaki oynatıcı sayfası (…/iframe.php, /embed/, /player/) akış değil çerçevedir; izlenip çözücülere verilir
+                if ((looksLikeVideo(f) && !EMBED_PAGE_FILE.containsMatchIn(f)) || hostOf(f) in rule.capturedHosts && isMediaUrl(f) && !PLAYER_PAGE_PATH.containsMatchIn(f)) {
                     if (isJunk(f)) continue
                     if (!streams.containsKey(f)) streams[f] = StreamLink(f, loc, isM3u8(f), qualityOf(f), loc)
                     continue
                 }
                 if (isJunk(f) || Ads.isHint(f) || !isMediaUrl(f)) continue
-                if (!embeds.containsKey(f)) embeds[f] = Embed(f, loc)
-                if (job.depth < followDepth && !NO_FOLLOW.containsMatchIn(f)) queue += Job(f, loc, job.depth + 1)
+                if (!embeds.containsKey(f)) embeds[f] = Embed(f, loc, Ads.youtubeId(f)?.let { it in ytMain } == true)
+                if (job.depth < followDepth && !NO_FOLLOW.containsMatchIn(f)) queue += Job(f, loc, job.depth + 1, resolved.labels[f] ?: job.label)
             }
         }
+        tag(); curLabel = null
         }
         drain()
         // JSON uç zinciri (links.chain): sunucu listesi → jeton → kaynak
@@ -468,6 +555,10 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
             val (cs, ce) = runChain(pageUrl)
             cs.forEach { if (!streams.containsKey(it.url)) streams[it.url] = it }
             ce.forEach { if (!embeds.containsKey(it.url)) embeds[it.url] = it }
+            // Motor 27: zincirin verdiği oynatıcı adresleri (VK, OK.ru, ContentX…) izlenip çözücülere verilir; yalnız bağlantı bırakılırsa Nuvio'da akış çıkmaz
+            var chained = false
+            ce.forEach { if (it.url !in visited && !NO_FOLLOW.containsMatchIn(it.url)) { queue += Job(it.url, it.referer, 1); chained = true } }
+            if (chained) drain()
         }
         // Yoklamada HTML çıkan "akış"lar (oynatıcı sayfası) sıraya girer, izlenip bir kez daha yoklanır
         var rounds = 0
@@ -484,9 +575,11 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
      * Sonuç düzenlemesi: reklam şüphelileri (adı/yolu reklam gibi) sona atılır, hepsi şüpheliyse hiçbiri verilmez;
      * tarifteki `links.prefer` sırası uygulanır, `links.only` ise yalnız eşleşenleri bırakır.
      */
-    private fun finish(streams: List<StreamLink>, embeds: List<Embed>, visited: List<String>): LinkResult {
+    private fun finish(streams0: List<StreamLink>, embeds: List<Embed>, visited: List<String>): LinkResult {
+        // Motor 24: afiş/küçük resim adresi (…/afis.jpg, adı .mp4 ile bitse de poster/thumb yolu) akış sayılmaz
+        val streams1 = streams0.filter { (it.isM3u8 || isM3u8(it.url) || !isImageStream(it.url)) && !Ads.isAdMedia(it.url) }
         // Referer'i engelleyen CDN'ler (video.twimg.com: Referer'li istek 403 verir, oynatıcılar no-referrer ile açar): boş Referer
-        val streams = streams.map { if (NO_REFERER.containsMatchIn(it.url) && it.referer != "") it.copy(referer = "") else it }
+        val streams = streams1.map { if (NO_REFERER.containsMatchIn(it.url) && it.referer != "") it.copy(referer = "") else it }
         val clean = streams.filter { !Ads.isHint(it.url) }
         var s = if (clean.isEmpty()) emptyList() else clean + streams.filter { Ads.isHint(it.url) }
         var e = embeds
@@ -516,6 +609,15 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
         ATOB.findAll(body).take(20).forEach { m -> decodeB64(m.groupValues[1].replace("\\", ""))?.let { out += it } }
         ATOB_VAR.findAll(body).take(20).forEach { m ->
             if (body.contains("atob(" + m.groupValues[1])) decodeB64(m.groupValues[2])?.let { out += it }
+        }
+        // Motor 25: window['atob']("…") ve atob(rtt("…")) (rot13 / ters çevrilmiş base64; adres ya da iframe çıkarsa alınır)
+        ATOB_WINDOW.findAll(body).take(20).forEach { m -> decodeB64(m.groupValues[1].replace("\\", ""))?.let { out += it } }
+        ATOB_FN.findAll(body).take(10).forEach { m ->
+            val raw = m.groupValues[1]
+            for (cand in listOf(Dec.rot13(raw), raw.reversed(), raw)) {
+                val d = decodeB64(cand) ?: continue
+                if (REVEALED_HINT.containsMatchIn(d) && d !in out) { out += d; break }
+            }
         }
         val packed = unpack(body)
         out += packed
@@ -776,16 +878,72 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
     fun watchLinks(doc: Document, loc: String): List<String> {
         val host = hostOf(loc)
         val out = LinkedHashSet<String>()
+        // Motor 27: sayfanın kendi altındaki izleme sayfası (/film/x → /film/x/izle) başka içeriklerin "İzle" bağlantılarından ayrılır
+        val own = LinkedHashSet<String>()
+        val ownPrefix = loc.substringBefore('#').substringBefore('?').trimEnd('/') + "/"
+        val base = Sel.baseOf(doc, loc)
         for (a in doc.select("a[href]")) {
-            val href = Sel.absolutize(loc, a.attr("href"))
+            val href = Sel.absolutize(base, a.attr("href"))
             if (!href.startsWith("http") || hostOf(href) != host || href.substringBefore('#') == loc.substringBefore('#') || href.contains('#')) continue
             val text = a.text().trim().lowercase().replace(Regex("[▶►▷\\s]+"), " ").trim()
             val byText = text.length in 2..40 && WATCH_WORDS.any { w -> text == w || text.startsWith("$w ") }
-            if (byText || WATCH_PATH.containsMatchIn(href)) out += href
-            if (out.size > 2) break
+            if (byText || WATCH_PATH.containsMatchIn(href)) {
+                out += href
+                if (href.startsWith(ownPrefix, ignoreCase = true) && ownPrefix.substringAfter("://").contains('/')) own += href
+            }
+            if (out.size > 40) break
         }
+        if (own.isNotEmpty() && own.size <= 2) return own.toList()
         // İkiden çok "İzle" bağlantısı: bu bir izle düğmesi değil, başka içeriklere giden liste (TV kanalı portalları)
         return if (out.size > 2) emptyList() else out.toList()
+    }
+
+    /**
+     * Motor 27: sayfanın asıl videosu YouTube'da duran sayfalar (belgesel/spor özeti/dizi kanalları). Fragman süzgecinden geçen
+     * çerçevelerden hangileri sayfanın kendi videosu: kimliği sayfa adresinde geçen; og:type video.* ile og:video'da bildirilen;
+     * adı fragman olmayan JSON-LD VideoObject'in contentUrl/embedUrl'si; sayfadaki tek çerçeve olup video sayfası adresinde
+     * ya da başlığı sayfa başlığına benzeyen.
+     */
+    private fun mainYoutubeIds(doc: Document, loc: String, frames: List<String>): Set<String> {
+        val ids = frames.mapNotNull { Ads.youtubeId(it) }.toSet()
+        val out = HashSet<String>()
+        ids.filterTo(out) { loc.contains(it) }
+        val ogType = doc.select("meta[property=og:type]").attr("content").lowercase()
+        val ogVideo = doc.select("meta[property=og:video], meta[property=og:video:url], meta[property=og:video:secure_url], meta[name=twitter:player]").joinToString(" ") { it.attr("content") }
+        if (ogType.startsWith("video")) ids.filterTo(out) { ogVideo.contains(it) }
+        for (sc in doc.select("script[type=application/ld+json]").take(6)) {
+            val root = runCatching { MiniJson.parse(sc.data().trim()) }.getOrNull() ?: continue
+            fun walk(n: Any?, d: Int) {
+                if (d > 6) return
+                when (n) {
+                    is Map<*, *> -> {
+                        val t = n["@type"].toString()
+                        if (t.contains("VideoObject") && !Ads.isTrailerName((n["name"] as? String).orEmpty())) {
+                            for (k in listOf("contentUrl", "embedUrl")) (n[k] as? String)?.let { Ads.youtubeId(it) }?.let { if (it in ids) out += it }
+                        }
+                        n.values.forEach { walk(it, d + 1) }
+                    }
+                    is List<*> -> n.forEach { walk(it, d + 1) }
+                }
+            }
+            walk(root, 0)
+        }
+        val real = doc.select("iframe").filter { f ->
+            val src = f.attr("src").ifBlank { f.attr("data-src") }.ifBlank { f.attr("data-lazy-src") }
+            src.isNotBlank() && !Ads.isAdFrame(f.attr("width"), f.attr("height"), f.id() + " " + f.className() + " " + f.attr("name"))
+        }
+        if (real.size == 1) {
+            val f = real[0]
+            val id = Ads.youtubeId(f.attr("src").ifBlank { f.attr("data-src") }.ifBlank { f.attr("data-lazy-src") })
+            if (id != null && id in ids) {
+                val path = loc.substringAfter("://").substringAfter('/', "")
+                fun tokens(s: String) = s.lowercase().split(Regex("[^a-z0-9\\u00C0-\\u024F]+")).filter { it.length >= 3 }.toSet()
+                val ft = tokens(f.attr("title"))
+                val pt = tokens(doc.title() + " " + doc.select("meta[property=og:title]").attr("content"))
+                if (VIDEO_PAGE_PATH.containsMatchIn("/$path") || (ft.size >= 3 && ft.count { it in pt } * 10 >= ft.size * 6)) out += id
+            }
+        }
+        return out
     }
 
     /** Başka siteye giden "Canlı İzle / Watch Live" bağlantıları (adresinde canlı/live/yayın geçen), en çok 2 tane. */
@@ -834,6 +992,14 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
                 val h = headersFor(pageUrl).toMutableMap()
                 h["X-Requested-With"] = "XMLHttpRequest"
                 h["Accept"] = "application/json, text/javascript, */*; q=0.01"
+                // Motor 25: sayfadaki <meta name="_token"> / "csrf-token" jetonu (TurkAnime tipi) başlık olarak da gider
+                doc.selectFirst("meta[name=_token], meta[name=csrf-token]")?.let { meta ->
+                    val tok = meta.attr("content")
+                    if (tok.isNotBlank()) {
+                        if (h.keys.none { it.equals("X-CSRF-TOKEN", true) }) h["X-CSRF-TOKEN"] = tok
+                        if (meta.attr("name") == "_token" && h.keys.none { it.equals("token", true) }) h["token"] = tok
+                    }
+                }
                 val req = if (rule.method == "POST") {
                     h["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
                     HttpRequest(url, "POST", h, fillAttrs(rule.body ?: "", true))
@@ -975,7 +1141,19 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
         if (doc != null && out.isNotEmpty()) {
             Sel.all(doc, "video source@src || video@src || source@src", loc) { !inPreroll(it) }.forEach { out -= it }
         }
-        return out.toList()
+        return channelOwn(out.toList(), loc)
+    }
+
+    /**
+     * Motor 27: kanal listesi gömülü sayfa (…/embed/tv/kanal26 sayfası tüm kanalların m3u8'ini taşır): beşten çok akış varsa ve
+     * sayfa adresinin son parçası (kanal kodu) bazılarında geçiyorsa yalnız onlar sayfanın yayınıdır.
+     */
+    private fun channelOwn(urls: List<String>, loc: String): List<String> {
+        if (urls.size <= 4) return urls
+        val slug = loc.substringBefore('#').substringBefore('?').trimEnd('/').substringAfterLast('/').lowercase().replace(Regex("\\.(html?|php)$"), "").replace(Regex("[-_]"), "")
+        if (slug.length < 4 || slug.all { it.isDigit() }) return urls
+        val mine = urls.filter { it.lowercase().replace(Regex("[-_]"), "").contains(slug) }
+        return if (mine.isNotEmpty() && mine.size < urls.size) mine else urls
     }
 
     private fun prioritize(frames: List<String>): List<String> {
@@ -1004,11 +1182,17 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
         private val DEMIROREN_ID = Regex("data-content-id=[\"']([0-9a-f]{24})[\"']")
         private val LIVE_OUT_TEXT = Regex("(canl[ıiIİ] ?([iİI]zle|yay[ıiIİ]n)|watch live|live stream|canl[ıiIİ] tv)", RegexOption.IGNORE_CASE)
         private val LIVE_OUT_PATH = Regex("(canl[ıi]|live|yayin|stream|/tv)", RegexOption.IGNORE_CASE)
+        private val VIDEO_PAGE_PATH = Regex("/(videolar?|videos?|izle|watch|bolum|episode|belgesel|canli)([/-]|$)", RegexOption.IGNORE_CASE)
         private val WATCH_WORDS = listOf("watch", "watch now", "watch online", "izle", "hemen izle", "şimdi izle", "filmi izle", "play", "oynat", "ansehen", "jetzt ansehen", "stream", "guarda", "guarda ora", "ver", "ver ahora", "ver online", "regarder", "assistir", "مشاهدة", "شاهد", "مشاهدة الآن", "شاهد الآن", "смотреть", "xem", "tonton")
         private val WATCH_PATH = Regex("^https?://[^/]+(/[^?#]*)?/(watch|izle|play|player|oynat|ansehen|guarda|regarder|assistir|watching)(/|\\?|$)", RegexOption.IGNORE_CASE)
         private val B64_VAL = Regex("^[A-Za-z0-9+/=_-]{24,}$")
         private val JS_FRAME_SRC = Regex("(?:(?:player|iframe|frame|video|embed|oynatici)[\\w\"'()\\]\\[.]{0,40}\\.src\\s*=|setAttribute\\(\\s*[\"']src[\"']\\s*,)\\s*[\"']((?:https?:)?/[^\"'\\s]{2,300})[\"']", RegexOption.IGNORE_CASE)
         private val PLAYER_JSON_SRC = Regex("\"(src|file|source|stream|hls|playlist)\"\\s*:\\s*\"((?:https?:)?(?:\\\\?/)[^\"\\s]*?(?:\\.php|/player|/embed|/live|/stream|/hls|/play)[^\"\\s]{0,300})\"", RegexOption.IGNORE_CASE)
+        private val DATA_LIVE_ATTR = Regex("^data-(canli|live|yayin|player|embed|iframe)-(src|url)$", RegexOption.IGNORE_CASE)
+        private val DATA_SOURCE_ATTRS = listOf("data-sources", "data-players", "data-embeds", "data-servers", "data-videos")
+        private val DATA_SOURCE_KEYS = setOf("url", "value", "src", "embed", "embedurl", "iframe", "link", "file", "source")
+        private val SCRIPT_VAR_EMBED = Regex("([\\w$]*(?:video|embed|iframe|player)[\\w$]*)\\s*=(?!=)\\s*(?:String\\(\\s*)?[\"'](https?://[^\"'\\s]{4,300})[\"']", RegexOption.IGNORE_CASE)
+        private val SCRIPT_VAR_NOT = Regex("trailer|fragman|teaser|poster|thumb|image|logo|reklam|promo|\\bad", RegexOption.IGNORE_CASE)
         private val JS_FRAME_NOT = Regex("\\.(js|css|png|jpe?g|gif|webp|svg|ico|woff2?)(\\?|$)", RegexOption.IGNORE_CASE)
         private val DIRECT_HLS = Regex("\\.m3u8([?#]|$)", RegexOption.IGNORE_CASE)
         private val WPFC_YOUTUBE = Regex("/templates/youtube\\.html#([A-Za-z0-9_-]{11})")
@@ -1073,6 +1257,8 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
         private val ATOB_VAR = Regex("([A-Za-z_$][\\w$.]*)\\s*=\\s*[\"']([A-Za-z0-9+/=_-]{24,})[\"']")
         // Gömülü JSON'da oynatıcı adresi (Next.js akış verisi, JSON-LD embedUrl)
         private val EMBED_JSON = Regex("\"(embedUrl|embed_url|iframeSrc|iframe_url|playerUrl|player_url|iframe|src)\"\\s*:\\s*\"((?:https?:)?\\\\?/\\\\?/[^\"\\s]{4,400})\"")
+        private val VZ_SOURCES = Regex("\"sources\"\\s*:\\s*\\[(.*?)\\](?=\\s*,\\s*\"|\\s*\\})", RegexOption.DOT_MATCHES_ALL)
+        private val VZ_SRC_URL = Regex("\"(?:url|embed|src|iframe)\"\\s*:\\s*\"((?:https?:)?\\\\?/\\\\?/[^\"\\s]{4,400})\"")
         private val EMBED_JSON_SRC_HINT = Regex("iframe|embed|player|/play|/e/|/v/|\\.php", RegexOption.IGNORE_CASE)
         // Sayfa betiğinde sabit değerli POST: $.post('/ajax/stream', { video_id: 138464 }, …)
         private val INLINE_POST = Regex("\\$\\.post\\(\\s*[\"']([^\"'\\s]{2,200})[\"']\\s*,\\s*\\{([^{}]{0,300})\\}")
@@ -1084,6 +1270,9 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
         private val PLAY_SOURCE_ID = Regex("sourceId")
         private val PLAY_FETCH = Regex("fetch\\(\\s*[`\"']([^`\"']*\\$\\{[^}`\"']*\\}[^`\"']*)[`\"']")
         private val PLAY_VAR = Regex("\\$\\{[^}]*\\}")
+        private val ATOB_WINDOW = Regex("\\[\\s*[\"']atob[\"']\\s*]\\(\\s*[\"']([A-Za-z0-9+/=_\\\\-]{16,})[\"']\\s*\\)")
+        private val ATOB_FN = Regex("atob\\(\\s*[A-Za-z_$][\\w$.]*\\(\\s*[\"']([A-Za-z0-9+/=_-]{16,})[\"']\\s*\\)\\s*\\)")
+        private val REVEALED_HINT = Regex("https?:|<iframe|\\.m3u8|\\.mp4")
         private val ATOB = Regex("atob\\(\\s*[\"']([A-Za-z0-9+/=_\\\\-]{16,})[\"']\\s*\\)")
         private const val B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
@@ -1123,8 +1312,26 @@ class RecipeEngine(val recipe: Recipe, private val http: HttpFetcher) {
             "googletagmanager", "google-analytics", "doubleclick", "facebook.com/plugins", "disqus",
             "youtube.com/subscribe", "video.twimg.com", "recaptcha", "/ads/", "adservice", "histats", "yandex.ru/metrika", "twitter.com/intent",
         )
+        private val NO_REFERRER_POLICY = setOf("no-referrer", "never")
         private val NO_REFERER = Regex("^https?://video\\.twimg\\.com/", RegexOption.IGNORE_CASE)
         private val NOT_MEDIA = Regex("\\.(js|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|json|vtt|srt|ass|ssa)(\\?|$)", RegexOption.IGNORE_CASE)
+        /** Motor 24: yolunda görsel uzantısı ya da poster/thumb kapağı geçen adres (afiş.jpg, …/poster/x.mp4, x_thumb.mp4). */
+        private val IMAGE_ASSET = Regex("\\.(?:jpe?g|png|webp|gif|avif|bmp)(?=[/.]|$)|/(?:posters?|thumbs?|thumbnails?)(?:/|$)|[/_.-](?:poster|thumb|thumbnail)\\.[a-z0-9]{2,4}$|/(?:poster|thumb)[_-][^/]*$", RegexOption.IGNORE_CASE)
+        private val B64_SEGMENT = Regex("(?:^|/)([A-Za-z0-9_-]{24,}={0,2})(?:\\.[a-z0-9]{2,4})?$")
+
+        /** Motor 24: akış gibi görünse de aslında görsel olan adres (adı `.mp4` ile bitse de). Base64 ile gizlenmiş adres de çözülüp bakılır. */
+        fun isImageStream(url: String, depth: Int = 0): Boolean {
+            val path = url.substringBefore('#').substringBefore('?').substringAfter("://").substringAfter('/', "")
+            if (IMAGE_ASSET.containsMatchIn("/$path")) return true
+            if (depth < 2) B64_SEGMENT.find(path)?.groupValues?.get(1)?.let { seg ->
+                decodeB64(seg)?.takeIf { it.startsWith("http") }?.let { return isImageStream(it, depth + 1) }
+            }
+            return false
+        }
+
+        /** Motor 24: uzantılı ama oynatıcı sayfası olan çerçeve adresi (embedplyr.xyz/embed/128512.mp4): sayfa gibi izlenir. */
+        private val PLAYER_PAGE_PATH = Regex("^https?://[^/]+/(?:[^?#]*/)?(?:iframe\\.php|iframe\\.html?|embed|player)(?:/|\\.php|\\.html?|\\?|#|$)", RegexOption.IGNORE_CASE)
+        private val EMBED_PAGE_FILE = Regex("^https?://[^/]+/embed/[^/?#]+\\.(?:mp4|m3u8)(?:[?#]|$)", RegexOption.IGNORE_CASE)
         private val VIDEO = Regex("\\.(m3u8|mp4|mkv|webm|mpd)(\\?|#|$)|/(hls|playlist|master)[^/]*\\.m3u8|\\.m3u8", RegexOption.IGNORE_CASE)
 
         fun guessSeason(s: String): Int? = SEASON_RES.firstNotNullOfOrNull { it.find(s)?.groupValues?.get(1)?.toIntOrNull() }

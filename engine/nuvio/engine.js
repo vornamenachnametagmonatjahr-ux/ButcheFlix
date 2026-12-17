@@ -18,6 +18,8 @@ var PEVEK_LOAD_TITLE = 'h1@text || meta[property=og:title]@content || title@text
 var PEVEK_JUNK = ['googletagmanager', 'google-analytics', 'doubleclick', 'facebook.com/plugins', 'disqus', 'video.twimg.com',
   'youtube.com/subscribe', 'recaptcha', '/ads/', 'adservice', 'histats', 'yandex.ru/metrika', 'twitter.com/intent'];
 var PEVEK_NOT_MEDIA = /\.(js|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|json|vtt|srt|ass|ssa)(\?|$)/i;
+// Motor 24: uzantılı ama oynatıcı sayfası olan çerçeve adresi (embedplyr.xyz/embed/128512.mp4): sayfa gibi izlenir
+var PEVEK_EMBED_PAGE_FILE = /^https?:\/\/[^\/]+\/embed\/[^\/?#]+\.(?:mp4|m3u8)(?:[?#]|$)/i;
 var PEVEK_VIDEO = /\.(m3u8|mp4|mkv|webm|mpd)(\?|#|$)|\/(hls|playlist|master)[^\/]*\.m3u8|\.m3u8/i;
 var PEVEK_URL_ATTRS = ['href', 'src', 'data-src', 'data-lazy-src', 'data-original', 'poster', 'data-href', 'data-url', 'data-link', 'data-video', 'data-embed', 'srcset', 'data-srcset', 'data-bg', 'data-background', 'data-wpfc-original-src'];
 
@@ -25,17 +27,23 @@ var PEVEK_WATCH_WORDS = ["watch", "watch now", "watch online", "izle", "hemen iz
 var PEVEK_WATCH_PATH = /^https?:\/\/[^\/]+(\/[^?#]*)?\/(watch|izle|play|player|oynat|ansehen|guarda|regarder|assistir|watching)(\/|\?|$)/i;
 
 function pevekWatchLinks($, loc) {
-  var host = pevekHost(loc), out = [];
+  var host = pevekHost(loc), out = [], own = [];
+  // Motor 27: sayfanın kendi altındaki izleme sayfası başka içeriklerin "İzle" bağlantılarından ayrılır
+  var ownPrefix = loc.split('#')[0].split('?')[0].replace(/\/+$/, '') + '/', base = pevekBaseOf($, loc);
   $('a[href]').each(function (i, el) {
-    if (out.length > 2) return false;
-    var a = $(el), href = pevekAbs(loc, a.attr('href') || '');
+    if (out.length > 40) return false;
+    var a = $(el), href = pevekAbs(base, a.attr('href') || '');
     if (!/^http/.test(href) || pevekHost(href) !== host || href.split('#')[0] === loc.split('#')[0] || href.indexOf('#') >= 0) return;
     var text = String(a.text() || '').trim().toLowerCase().replace(/[▶►▷\s]+/g, ' ').trim();
     var byText = text.length >= 2 && text.length <= 40 && PEVEK_WATCH_WORDS.some(function (w) {
       return text === w || text.indexOf(w + ' ') === 0;
     });
-    if ((byText || PEVEK_WATCH_PATH.test(href)) && out.indexOf(href) < 0) out.push(href);
+    if ((byText || PEVEK_WATCH_PATH.test(href)) && out.indexOf(href) < 0) {
+      out.push(href);
+      if (href.toLowerCase().indexOf(ownPrefix.toLowerCase()) === 0 && ownPrefix.substring(ownPrefix.indexOf('://') + 3).indexOf('/') >= 0) own.push(href);
+    }
   });
+  if (own.length > 0 && own.length <= 2) return own;
   // İkiden çok "İzle" bağlantısı: bu bir izle düğmesi değil, başka içeriklere giden liste (TV kanalı portalları)
   return out.length > 2 ? [] : out;
 }
@@ -43,9 +51,16 @@ function pevekWatchLinks($, loc) {
 var PEVEK_JS_FRAME_SRC = /(?:(?:player|iframe|frame|video|embed|oynatici)[\w"'()\]\[.]{0,40}\.src\s*=|setAttribute\(\s*["']src["']\s*,)\s*["']((?:https?:)?\/[^"'\s]{2,300})["']/i;
 var PEVEK_PLAYER_JSON_SRC = /"(src|file|source|stream|hls|playlist)"\s*:\s*"((?:https?:)?(?:\\?\/)[^"\s]*?(?:\.php|\/player|\/embed|\/live|\/stream|\/hls|\/play)[^"\s]{0,300})"/i;
 var PEVEK_EMBED_JSON = /"(embedUrl|embed_url|iframeSrc|iframe_url|playerUrl|player_url|iframe|src)"\s*:\s*"((?:https?:)?\\?\/\\?\/[^"\s]{4,400})"/;
+var PEVEK_VZ_SOURCES = /"sources"\s*:\s*\[([\s\S]*?)\](?=\s*,\s*"|\s*\})/;
+var PEVEK_VZ_SRC_URL = /"(?:url|embed|src|iframe)"\s*:\s*"((?:https?:)?\\?\/\\?\/[^"\s]{4,400})"/;
 var PEVEK_EMBED_JSON_SRC_HINT = /iframe|embed|player|\/play|\/e\/|\/v\/|\.php/i;
 var PEVEK_INLINE_POST = /\$\.post\(\s*["']([^"'\s]{2,200})["']\s*,\s*\{([^{}]{0,300})\}/;
 var PEVEK_INLINE_POST_HINT = /stream|source|player|video|embed|play|watch|link/i;
+// Motor 27: yakalanan sunucudaki oynatıcı sayfası (…/iframe.php, /embed/, /player/) akış değil çerçevedir
+var PEVEK_PLAYER_PAGE_PATH = /^https?:\/\/[^\/]+\/(?:[^?#]*\/)?(?:iframe\.php|iframe\.html?|embed|player)(?:\/|\.php|\.html?|\?|#|$)/i;
+var PEVEK_DATA_SOURCE_KEYS = ['url', 'value', 'src', 'embed', 'embedurl', 'iframe', 'link', 'file', 'source'];
+var PEVEK_SCRIPT_VAR_EMBED = /([\w$]*(?:video|embed|iframe|player)[\w$]*)\s*=(?!=)\s*(?:String\(\s*)?["'](https?:\/\/[^"'\s]{4,300})["']/i;
+var PEVEK_SCRIPT_VAR_NOT = /trailer|fragman|teaser|poster|thumb|image|logo|reklam|promo|\bad/i;
 var PEVEK_JS_FRAME_NOT = /\.(js|css|png|jpe?g|gif|webp|svg|ico|woff2?)(\?|$)/i;
 var PEVEK_LIVE_OUT_TEXT = /(canl[ıiIİ] ?([iİI]zle|yay[ıiIİ]n)|watch live|live stream|canl[ıiIİ] tv)/i;
 var PEVEK_LIVE_OUT_PATH = /(canl[ıi]|live|yayin|stream|\/tv)/i;
@@ -78,8 +93,26 @@ function pevekIsPlaceholderImage(u) { var f = String(u).split('?')[0]; return PE
 var PEVEK_BG_URL = /url\(\s*['"]?([^'")\s]+)/;
 var PEVEK_NORM_ALT = /[^a-z0-9\u00c0-\u024f\u0400-\u04ff\u0600-\u06ff]+/g;
 
-function pevekAdNetwork(u) { return PEVEK_AD_NETWORK.test(u); }
+function pevekAdNetwork(u) { return PEVEK_AD_NETWORK.test(u) || pevekIsAdMedia(u); }
+/** Sitenin kendi sunucusundaki reklam/tanıtım videosu (Kotlin Ads.isAdMedia ile aynı). */
+var PEVEK_AD_MEDIA = /\/wp-content\/(plugins|themes)\/[^?#]*\.(mp4|webm|mov|m3u8)$|\/wp-content\/uploads\/[^?#]*(bet|bahis|casino|kumar|iddaa|slot|reklam|advert|preroll|pre-roll|promo|sponsor|silence)[^\/?#]*\.(mp4|webm|mov|m3u8)$|\/(silence|blank|empty)\.(mp4|webm|mp3|m3u8)$/i;
+function pevekIsAdMedia(u) { return PEVEK_AD_MEDIA.test(String(u || '').split('#')[0].split('?')[0]); }
 function pevekAdHint(u) { return PEVEK_AD_HINT.test(u); }
+
+/** Motor 24: akış gibi görünse de aslında görsel olan adres (afiş.jpg; adı .mp4 ile bitse de poster/thumb yolu). Base64 ile gizlenmiş adres de çözülüp bakılır. */
+var PEVEK_IMAGE_ASSET = /\.(?:jpe?g|png|webp|gif|avif|bmp)(?=[\/.]|$)|\/(?:posters?|thumbs?|thumbnails?)(?:\/|$)|[\/_.-](?:poster|thumb|thumbnail)\.[a-z0-9]{2,4}$|\/(?:poster|thumb)[_-][^\/]*$/i;
+var PEVEK_B64_SEGMENT = /(?:^|\/)([A-Za-z0-9_-]{24,}={0,2})(?:\.[a-z0-9]{2,4})?$/;
+function pevekIsImageStream(url, depth) {
+  depth = depth || 0;
+  var path = String(url || '').split('#')[0].split('?')[0].replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
+  var i = path.indexOf('/'); path = i >= 0 ? path.substring(i + 1) : '';
+  if (PEVEK_IMAGE_ASSET.test('/' + path)) return true;
+  if (depth < 2) {
+    var m = PEVEK_B64_SEGMENT.exec(path);
+    if (m) { var d = pevekB64(m[1]); if (d && /^http/.test(d)) return pevekIsImageStream(d, depth + 1); }
+  }
+  return false;
+}
 
 /** VAST/VMAP reklam yanıtı (XML): akış değildir. */
 function pevekIsVast(head) {
@@ -101,6 +134,51 @@ function pevekIsAdFrame(w, h, idClassName) {
   var wi = pevekIntAttr(w), hi = pevekIntAttr(h);
   if (wi != null && hi != null && pevekBannerSize(wi, hi)) return true;
   return PEVEK_FRAME_NAME.test(idClassName);
+}
+
+// Motor 27: sayfanın asıl videosu YouTube'da duran sayfalar (Kotlin RecipeEngine.mainYoutubeIds ile aynı kurallar)
+var PEVEK_VIDEO_PAGE_PATH = /\/(videolar?|videos?|izle|watch|bolum|episode|belgesel|canli)([\/-]|$)/i;
+function pevekMainYoutubeIds($, loc, frames) {
+  var ids = {}, out = {}, any = false;
+  frames.forEach(function (f) { var y = pevekYoutubeId(f); if (y) { ids[y] = 1; any = true; } });
+  if (!any || !$) return out;
+  Object.keys(ids).forEach(function (id) { if (loc.indexOf(id) >= 0) out[id] = 1; });
+  var ogType = String($('meta[property="og:type"]').first().attr('content') || '').toLowerCase();
+  var ogVideo = [];
+  $('meta[property="og:video"], meta[property="og:video:url"], meta[property="og:video:secure_url"], meta[name="twitter:player"]').each(function (i, el) { ogVideo.push($(el).attr('content') || ''); });
+  ogVideo = ogVideo.join(' ');
+  if (ogType.indexOf('video') === 0) Object.keys(ids).forEach(function (id) { if (ogVideo.indexOf(id) >= 0) out[id] = 1; });
+  function walk(n, d) {
+    if (d > 6 || n == null) return;
+    if (Array.isArray(n)) { n.forEach(function (x) { walk(x, d + 1); }); return; }
+    if (typeof n === 'object') {
+      if (String(n['@type']).indexOf('VideoObject') >= 0 && !PEVEK_TRAILER_WORDS.test(typeof n.name === 'string' ? n.name : '')) {
+        ['contentUrl', 'embedUrl'].forEach(function (k) { var y = typeof n[k] === 'string' ? pevekYoutubeId(n[k]) : null; if (y && ids[y]) out[y] = 1; });
+      }
+      Object.keys(n).forEach(function (k) { walk(n[k], d + 1); });
+    }
+  }
+  var lds = 0;
+  $('script[type="application/ld+json"]').each(function (i, el) { if (lds++ < 6) { try { walk(JSON.parse(String($(el).html() || '').trim()), 0); } catch (e) { } } });
+  var real = [];
+  $('iframe').each(function (i, el) {
+    var e = $(el), src = e.attr('src') || e.attr('data-src') || e.attr('data-lazy-src') || '';
+    if (!src) return;
+    var nm = (e.attr('id') || '') + ' ' + (e.attr('class') || '') + ' ' + (e.attr('name') || '');
+    if (pevekIsAdFrame(e.attr('width') || '', e.attr('height') || '', nm)) return;
+    real.push(e);
+  });
+  if (real.length === 1) {
+    var f = real[0], id = pevekYoutubeId(f.attr('src') || f.attr('data-src') || f.attr('data-lazy-src') || '');
+    if (id && ids[id]) {
+      var pth = loc.substring(loc.indexOf('://') + 3), pth2 = pth.indexOf('/') >= 0 ? pth.substring(pth.indexOf('/') + 1) : '';
+      var tok = function (s) { var o = {}, a = String(s).toLowerCase().split(/[^a-z0-9\u00C0-\u024F]+/).filter(function (w) { return w.length >= 3; }); a.forEach(function (w) { o[w] = 1; }); return Object.keys(o); };
+      var ft = tok(f.attr('title') || ''), pt = tok(($('title').first().text() || '') + ' ' + ($('meta[property="og:title"]').first().attr('content') || ''));
+      var hit = ft.filter(function (w) { return pt.indexOf(w) >= 0; }).length;
+      if (PEVEK_VIDEO_PAGE_PATH.test('/' + pth2) || (ft.length >= 3 && hit * 10 >= ft.length * 6)) out[id] = 1;
+    }
+  }
+  return out;
 }
 
 function pevekYoutubeId(u) { var m = PEVEK_YT_ID.exec(String(u || '')); return m ? m[1] : null; }
@@ -702,6 +780,16 @@ function pevekRevealed(body) {
   while ((m = avRe.exec(body)) !== null && n++ < 20) {
     if (body.indexOf('atob(' + m[1]) >= 0) { var dv = pevekB64(m[2]); if (dv) out.push(dv); }
   }
+  // Motor 25: window['atob']("…") ve atob(rtt("…")) (rot13 / ters + base64; adres ya da iframe çıkarsa alınır)
+  var awRe = /\[\s*["']atob["']\s*\]\(\s*["']([A-Za-z0-9+\/=_\\-]{16,})["']\s*\)/g; n = 0;
+  while ((m = awRe.exec(body)) !== null && n++ < 20) { var dw = pevekB64(m[1].replace(/\\/g, '')); if (dw) out.push(dw); }
+  var afRe = /atob\(\s*[A-Za-z_$][\w$.]*\(\s*["']([A-Za-z0-9+\/=_-]{16,})["']\s*\)\s*\)/g; n = 0;
+  while ((m = afRe.exec(body)) !== null && n++ < 10) {
+    [pevekRot13(m[1]), pevekRev(m[1]), m[1]].forEach(function (cand) {
+      var df = pevekB64(cand);
+      if (df && /https?:|<iframe|\.m3u8|\.mp4/.test(df) && out.indexOf(df) < 0) out.push(df);
+    });
+  }
   var packed = pevekUnpack(body);
   out = out.concat(packed);
   packed.forEach(function (x) { out = out.concat(pevekUnpack(x)); }); // iç içe paketlenmiş (RapidVid, VidMoxy)
@@ -794,6 +882,113 @@ function pevekFirstUrl(s) {
   return m ? m[0].replace(/[)\]},;]+$/, '') : null;
 }
 
+/**
+ * Motor 27: oynatıcı sayfalarının ve çözücü yanıtlarının verdiği altyazılar (Subs.kt ile aynı mantık).
+ * <track kind=subtitles|captions>, tracks/subtitles/captions dizileri, Playerjs subtitle:"[Türkçe]url,[English]url", .vtt/.srt adresleri.
+ * Dönüş: [{ url, lang, referer }]
+ */
+var PEVEK_SUB_EXT = 'vtt|srt|ass|ttml|dfxp';
+var PEVEK_SUB_TRACK_TAG = /<track\b[^>]*>/gi;
+var PEVEK_SUB_KEY_ARRAY = /(?:^|[^A-Za-z0-9_])["']?(subtitles?|captions?|subs|tracks|textTracks|cc)["']?\s*:\s*\[/gi;
+var PEVEK_SUB_OBJ = /\{[^{}]*\}/g;
+var PEVEK_SUB_KIND_OBJ = /\{[^{}]*\bkind["']?\s*:\s*["'](?:captions|subtitles)["'][^{}]*\}/gi;
+var PEVEK_SUB_EXT_OBJ = new RegExp('\\{[^{}]*?\\.(?:' + PEVEK_SUB_EXT + ')(?![A-Za-z0-9_])[^{}]*\\}', 'gi');
+var PEVEK_SUB_PJS_KEY = /(?:^|[^A-Za-z0-9_])["']?(?:subtitles?|captions?|cc)["']?\s*:\s*["']([^"']+)["']/gi;
+var PEVEK_SUB_PJS_PAIR = /\[([^\]]*)\]\s*((?:https?:)?\/\/[^,\s\[]+|\/[^,\s\[]+)/g;
+var PEVEK_SUB_BARE_ABS = new RegExp('https?://[^\\s"\'<>\\\\]+?\\.(?:' + PEVEK_SUB_EXT + ')(?![A-Za-z0-9_/-])(?:\\?[^\\s"\'<>\\\\]*)?', 'gi');
+var PEVEK_SUB_BARE_REL = new RegExp('["\'](/[^"\'\\s<>\\\\]+?\\.(?:' + PEVEK_SUB_EXT + ')(?![A-Za-z0-9_/-])(?:\\?[^"\'\\s<>\\\\]*)?)["\']', 'gi');
+var PEVEK_SUB_HAS_EXT = new RegExp('\\.(?:' + PEVEK_SUB_EXT + ')(?![A-Za-z0-9_])', 'i');
+var PEVEK_SUB_NOT_KIND = /^(?:chapters?|thumbnails?|metadata|descriptions?|preview|storyboard)$/i;
+var PEVEK_SUB_KIND = /^(?:captions?|subtitles?)$/i;
+var PEVEK_SUB_NOT_URL = /thumb|sprite|storyboard|preview|chapter|seek|\.(?:jpe?g|png|webp|gif|mp4|m3u8|ts)(?:[?#]|$)/i;
+var PEVEK_SUB_LANG_IN_URL = /(?:^|[\/._-])(tr|tur|turkish|turkce|en|eng|english|ar|ara|arabic|de|ger|german|fr|fre|french|es|spa|spanish|ru|rus|russian|it|ita|italian|pt|por|ku|kur)(?=[._\/-]|$)/i;
+var PEVEK_SUB_LANG_NAMES = { tr: 'Türkçe', tur: 'Türkçe', turkish: 'Türkçe', turkce: 'Türkçe', en: 'English', eng: 'English', english: 'English', ar: 'Arabic', ara: 'Arabic', arabic: 'Arabic', de: 'Deutsch', ger: 'Deutsch', german: 'Deutsch', fr: 'Français', fre: 'Français', french: 'Français', es: 'Español', spa: 'Español', spanish: 'Español', ru: 'Русский', rus: 'Русский', russian: 'Русский', it: 'Italiano', ita: 'Italiano', italian: 'Italiano', pt: 'Português', por: 'Português', ku: 'Kurdî', kur: 'Kurdî' };
+var PEVEK_SUB_ATTR_CACHE = {};
+
+function pevekSubAttr(s, names) {
+  for (var i = 0; i < names.length; i++) {
+    var n = names[i];
+    var re = PEVEK_SUB_ATTR_CACHE[n] || (PEVEK_SUB_ATTR_CACHE[n] = new RegExp('(?:^|[\\s,{"\'])' + n + '["\']?\\s*[:=]\\s*["\']([^"\']*)["\']', 'i'));
+    var m = re.exec(s);
+    if (m && m[1].replace(/^\s+|\s+$/g, '')) return m[1].replace(/^\s+|\s+$/g, '');
+  }
+  return null;
+}
+
+function pevekSubGuessLang(url) {
+  var path = url.split('?')[0].split('#')[0];
+  var dot = path.lastIndexOf('.');
+  var m = PEVEK_SUB_LANG_IN_URL.exec(dot > 0 ? path.substring(0, dot) : path);
+  return m ? (PEVEK_SUB_LANG_NAMES[m[1].toLowerCase()] || '') : '';
+}
+
+function pevekSubsScan(body, base) {
+  body = String(body || '');
+  if (!body || body.length > 3000000) return [];
+  var low = body.toLowerCase();
+  if (low.indexOf('<track') < 0 && low.indexOf('.vtt') < 0 && low.indexOf('.srt') < 0 && low.indexOf('.ass') < 0 && low.indexOf('.ttml') < 0 && low.indexOf('.dfxp') < 0 &&
+    low.indexOf('subtitle') < 0 && low.indexOf('caption') < 0 && low.indexOf('"cc"') < 0 && low.indexOf('tracks') < 0 && low.indexOf('subs') < 0) return [];
+  var text = body.split('\\/').join('/').split('\\u0026').join('&').split('&amp;').join('&').split('\\"').join('"');
+  var out = [], seen = {}, rejected = {};
+  // kind="chapters|thumbnails" diye bildirilen adresler çıplak .vtt taramasında da alınmaz
+  function reject(raw) { rejected[pevekAbs(base, raw).split('#')[0]] = true; }
+  var referer = String(base || '').split('#')[0];
+  if (!/^https?:/.test(referer)) referer = null;
+
+  function add(raw, label) {
+    if (out.length >= 24) return;
+    var u = pevekAbs(base, String(raw).split('\\u0026').join('&')).split('#')[0];
+    if (!/^https?:/.test(u) || u.length > 600 || PEVEK_SUB_NOT_URL.test(u) || pevekAdNetwork(u) || seen[u] || rejected[u]) return;
+    var l = label ? pevekUnescapeU(label).replace(/^\s+|\s+$/g, '') : '';
+    if (!l || /^http/.test(l)) l = pevekSubGuessLang(u) || 'Altyazı';
+    seen[u] = true;
+    out.push({ url: u, lang: l, referer: referer });
+  }
+  function each(re, s, max, fn) {
+    re.lastIndex = 0;
+    var m, n = 0;
+    while ((m = re.exec(s)) !== null && n++ < max) { fn(m); if (m[0].length === 0) re.lastIndex++; }
+  }
+  function entry(obj, generic) {
+    var kind = pevekSubAttr(obj, ['kind']);
+    var src = pevekSubAttr(obj, ['file', 'src', 'url', 'link', 'path', 'href', 'source']);
+    if (!src) return;
+    if (kind && PEVEK_SUB_NOT_KIND.test(kind)) { reject(src); return; }
+    if (generic && (!kind || !PEVEK_SUB_KIND.test(kind)) && !PEVEK_SUB_HAS_EXT.test(src)) return;
+    add(src, pevekSubAttr(obj, ['label', 'language', 'lang', 'srclang', 'name', 'title', 'text']));
+  }
+
+  // 1) <track kind="subtitles|captions" src srclang label>
+  each(PEVEK_SUB_TRACK_TAG, text, 40, function (m) {
+    var kind = pevekSubAttr(m[0], ['kind']) || 'subtitles';
+    var src = pevekSubAttr(m[0], ['src']);
+    if (!src) return;
+    if (!PEVEK_SUB_KIND.test(kind)) { reject(src); return; }
+    add(src, pevekSubAttr(m[0], ['label', 'srclang']));
+  });
+  // 2) tracks:[{file,label,kind}], subtitles:[{url,language}], captions:[…]
+  each(PEVEK_SUB_KEY_ARRAY, text, 12, function (k) {
+    var generic = /tracks|cc/i.test(k[1]);
+    var start = k.index + k[0].length, depth = 1, i = start, end = Math.min(text.length, start + 30000);
+    while (i < end && depth > 0) { var c = text.charAt(i); if (c === '[') depth++; else if (c === ']') depth--; i++; }
+    each(PEVEK_SUB_OBJ, text.substring(start, i), 40, function (o) { entry(o[0], generic); });
+  });
+  // 3) Dizi dışında kalan altyazı nesneleri ve uzantısı altyazı olan nesneler
+  each(PEVEK_SUB_KIND_OBJ, text, 40, function (o) { entry(o[0], false); });
+  each(PEVEK_SUB_EXT_OBJ, text, 40, function (o) { entry(o[0], false); });
+  // 4) Playerjs: subtitle:"[Türkçe]https://…/tr.vtt,[English]https://…/en.vtt"
+  each(PEVEK_SUB_PJS_KEY, text, 8, function (m) {
+    var v = m[1], pairs = [];
+    each(PEVEK_SUB_PJS_PAIR, v, 20, function (p) { pairs.push(p); });
+    if (pairs.length) pairs.forEach(function (p) { add(p[2], p[1].replace(/^[\s{}]+|[\s{}]+$/g, '')); });
+    else if ((/^http/.test(v) || v.charAt(0) === '/') && PEVEK_SUB_HAS_EXT.test(v)) add(v, null);
+  });
+  // 5) Çıplak .vtt/.srt adresleri
+  each(PEVEK_SUB_BARE_ABS, text, 40, function (m) { add(m[0], null); });
+  each(PEVEK_SUB_BARE_REL, text, 40, function (m) { add(m[1], null); });
+  return out;
+}
+
 function pevekUnescapeU(s) {
   return String(s).replace(/\\u([0-9a-fA-F]{4})/g, function (m, h) { return String.fromCharCode(parseInt(h, 16)); }).split('\\/').join('/');
 }
@@ -859,14 +1054,14 @@ function pevekUnshuffle(s, seed, mul, add, mod) {
   return a.join('');
 }
 
-/** HDFilmCehennemi 2026: "yük".split("ayraç") çağrısındaki parçalı şifre. */
-function pevekHdc(payload, sep) {
+/** HDFilmCehennemi 2026: "yük".split("ayraç") çağrısındaki parçalı şifre. host doluysa anahtar parçasına eklenir (CloseLoad 2026-11). */
+function pevekHdc(payload, sep, host) {
   try {
     var raw = payload.split(sep);
     if (raw.length < 3) return null;
     var chunks = raw.slice(), n = chunks.length - 2, i1 = n % 7, i2 = 8 + (n % 5);
     if (i1 >= chunks.length || i2 >= chunks.length) return null;
-    var a = chunks.splice(i2, 1)[0], b = chunks.splice(i1, 1)[0];
+    var a = chunks.splice(i2, 1)[0], b = chunks.splice(i1, 1)[0] + (host || '');
     var s = chunks.join('');
     if (a.length > 2048) s = pevekRev(s);
     var k = 0, z = 0, i;
@@ -889,6 +1084,116 @@ function pevekHdc(payload, sep) {
     }
     return out;
   } catch (e) { return null; }
+}
+
+// ---- Motor 25: ek çıkarıcı yöntemleri (Resolvers.kt içindeki Dec ile aynı mantık) ----
+
+var PEVEK_OXAX_KEYS = ['556G3', '556G3D', '556G3DQ', '556G3DQ1', '556G3DQ1V'];
+
+/** Playerjs sayfası: kodk + kos + new Playerjs("…") (Dec.oxax ile aynı). */
+function pevekOxax(html) {
+  try {
+    var a = /var\s+kodk\s*=\s*"([^"]*)"/.exec(html), b = /var\s+kos\s*=\s*"([^"]*)"/.exec(html), p = /new\s+Playerjs\(\s*"([^"]+)"/.exec(html);
+    if (!a || !b || !p) return null;
+    var s = p[1].substring(2);
+    for (var i = PEVEK_OXAX_KEYS.length - 1; i >= 0; i--) {
+      var enc = pevekB64Enc(pevekUtf8(encodeURIComponent(PEVEK_OXAX_KEYS[i])));
+      [enc + '===='.slice(0, (4 - enc.length % 4) % 4), enc].forEach(function (e) { s = s.split('F' + e).join('').split('//' + e).join(''); });
+    }
+    var bytes = pevekB64Bytes(s);
+    if (!bytes) return null;
+    var plain = pevekFromUtf8(bytes);
+    try { plain = decodeURIComponent(plain.replace(/\+/g, '%2B')); } catch (e) { return null; }
+    var m = /\{v1\}(.*?)\{v2\}([a-zA-Z0-9]*)/.exec(plain);
+    if (!m) return null;
+    var u = a[1] + m[1] + b[1] + m[2];
+    return /^http/.test(u) && !/\s/.test(u) ? u : null;
+  } catch (e) { return null; }
+}
+
+/** window['atob'] + stnbnb + streamradardomil (Dec.golge17 ile aynı); aday adresler. */
+function pevekGolge17(html) {
+  var t = String(html).replace(/\s+/g, ''), out = [];
+  var id = /=window\['atob']\("(.*?)"/.exec(t), hosts = /window\.stnbnb=\[(.*?)]/.exec(t), tail = /window\.streamradardomil=\[atob\("(.*?)"\)/.exec(t);
+  if (!id || !hosts || !tail) return out;
+  var idv = pevekB64(id[1]), tv = pevekB64(tail[1]);
+  if (idv == null || tv == null) return out;
+  var re = /atob\("(.*?)"\)/g, m, n = 0;
+  while ((m = re.exec(hosts[1])) !== null && n < 3) { var h = pevekB64(m[1]); if (h != null) { out.push('https://' + h + tv + '/i/1.1.1.1/' + idv + '/playlist.m3u8'); n++; } }
+  return out;
+}
+
+var PEVEK_CHAIN_PART = /^[A-Za-z0-9+\/=]{16,}:[A-Za-z0-9+\/=]{16,}$/;
+
+/** İç içe `<base64 içerik>:<base64 anahtar>` yanıtı; AES-CBC, iv = anahtar (Dec.chainAes ile aynı). */
+function pevekChainAes(text) {
+  var cur = String(text).replace(/^\s+|\s+$/g, ''), any = false;
+  if (cur.length > 200000 || !PEVEK_CHAIN_PART.test(cur)) return null;
+  for (var r = 0; r < 3; r++) {
+    if (!PEVEK_CHAIN_PART.test(cur)) return any ? cur : null;
+    var i = cur.indexOf(':'), key = pevekB64Bytes(cur.substring(i + 1)), ct = pevekB64Bytes(cur.substring(0, i));
+    if (!key || !ct || (key.length !== 16 && key.length !== 24 && key.length !== 32) || !ct.length || ct.length % 16) return any ? cur : null;
+    var plain;
+    try { plain = pevekFromUtf8(pevekAesCbc(key, key.slice(0, 16), ct)); } catch (e) { return any ? cur : null; }
+    plain = plain.replace(/^\s+|\s+$/g, '');
+    // Yanlış anahtar düz metin üretmez: kontrol karakteri ya da bozuk UTF-8 varsa dur
+    if (!plain || /[\u0000-\u0008\u000e-\u001f\ufffd]/.test(plain)) return any ? cur : null;
+    cur = plain; any = true;
+  }
+  return any ? cur : null;
+}
+
+/** do_pl() betiği: replaceAll(…, a+b+c) değişkenlerinden mp4 adresleri (Dec.myDaddy ile aynı). */
+function pevekMyDaddy(html) {
+  html = String(html);
+  if (html.indexOf('do_pl()') < 0) return [];
+  var jw = html.substring(html.indexOf('replaceAll') + 10);
+  jw = jw.substring(jw.indexOf(',') + 1); jw = jw.substring(0, jw.indexOf(')'));
+  var p = jw.split('+').map(function (x) { return x.replace(/^\s+|\s+$/g, '').replace(/^"|"$/g, ''); });
+  if (p.length < 3 || !p[0] || !p[2]) return [];
+  function esc(x) { return x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  var f = new RegExp(esc(p[0]) + '\\s*=\\s*"(.*?)";').exec(html), t = new RegExp(esc(p[2]) + '\\s*=\\s*"(.*?)";').exec(html);
+  if (!f || !t) return [];
+  var first = f[1].replace(/^\/\//, '').replace(/\/$/, ''), third = t[1];
+  if (!first || !third || /[\s"]/.test(first)) return [];
+  var out = [], re = /title=\\?"(\d+p|4K)/g, m;
+  while ((m = re.exec(html)) !== null) {
+    var q = m[1] === '4K' ? '2160' : m[1].slice(0, -1), u = 'https://' + first + '/pubs/' + third + '/' + q + '.mp4';
+    if (out.indexOf(u) < 0) out.push(u);
+  }
+  return out;
+}
+
+/** VidStack: onaltılık yanıt AES-CBC (sabit anahtar/iv adayları); JSON metni ya da null (Dec.vidStack ile aynı). */
+function pevekVidStack(hex) {
+  var clean = String(hex).replace(/\s+/g, '');
+  if (clean.length < 32 || clean.length % 2 || !/^[0-9a-fA-F]+$/.test(clean)) return null;
+  var data = pevekHexBytes(clean), ivs = ['1234567890oiuytr', '0123456789abcdef'];
+  if (data.length % 16) return null;
+  for (var i = 0; i < ivs.length; i++) {
+    try {
+      var plain = pevekFromUtf8(pevekAesCbc(pevekAscii('kiemtienmua911ca'), pevekAscii(ivs[i]), data)).replace(/^\s+|\s+$/g, '');
+      if (plain.charAt(0) === '{') return plain;
+    } catch (e) { }
+  }
+  return null;
+}
+
+/** Google Drive get_video_info yanıtı: fmt_stream_map içindeki son adres (Dec.fmtStreamMap ile aynı). */
+function pevekFmtStreamMap(text) {
+  var m = /[?&]fmt_stream_map=([^&]*)/.exec(String(text));
+  if (!m) return null;
+  try {
+    var parts = decodeURIComponent(m[1].replace(/\+/g, ' ')).split('|'), u = parts[parts.length - 1].split(',')[0];
+    return /^http/.test(u) ? u : null;
+  } catch (e) { return null; }
+}
+
+/** `golge7://https://akış%7Chttps://köken` gibi sahte şemalı bağlantı: {url, referer} (Dec.fakeScheme ile aynı). */
+function pevekFakeScheme(s) {
+  var m = /\b([a-z][a-z0-9]{2,12}):\/\/(https?:\/\/[^\s"'<>\\|]+?)(?:%7C|\|)+((?:https?:\/\/)?[^\s"'<>\\|%]*)/i.exec(String(s));
+  if (!m || /^https?$/i.test(m[1])) return null;
+  return { url: m[2], referer: /^http/.test(m[3]) ? m[3] : null };
 }
 
 function pevekFuncBody(js, name) {
@@ -1398,7 +1703,7 @@ function pevekHost(u) {
 }
 
 function pevekIsJunk(u) {
-  if (PEVEK_AD_NETWORK.test(u)) return true;
+  if (pevekAdNetwork(u)) return true;
   var l = u.toLowerCase();
   for (var i = 0; i < PEVEK_JUNK.length; i++) if (l.indexOf(PEVEK_JUNK[i]) >= 0) return true;
   return false;
@@ -1469,8 +1774,19 @@ function pevekValue(el, alt, baseUrl) {
   return g ? String(g).trim() || null : null;
 }
 
-function pevekFirst($, root, expr, baseUrl) {
+// Motor 27: <head> içindeki <base href> göreli adreslerin tabanıdır (Kotlin Sel.baseOf ile aynı)
+function pevekBaseOf($, baseUrl) {
+  try {
+    var h = String($('base[href]').first().attr('href') || '').replace(/^\s+|\s+$/g, '');
+    if (!h || h.charAt(0) === '#') return baseUrl;
+    var a = pevekAbs(baseUrl, h);
+    return /^https?:\/\//.test(a) ? a : baseUrl;
+  } catch (e) { return baseUrl; }
+}
+
+function pevekFirst($, root, expr, baseUrl0) {
   if (!expr) return null;
+  var baseUrl = pevekBaseOf($, baseUrl0);
   var alts = pevekParseSel(expr);
   for (var i = 0; i < alts.length; i++) {
     var els = pevekElements($, root, alts[i].css);
@@ -1514,9 +1830,10 @@ function pevekPrerollSrcs($, loc) {
   return out;
 }
 
-function pevekAll($, root, expr, baseUrl) {
+function pevekAll($, root, expr, baseUrl0) {
   var out = [];
   if (!expr) return out;
+  var baseUrl = pevekBaseOf($, baseUrl0);
   var alts = pevekParseSel(expr);
   for (var i = 0; i < alts.length; i++) {
     var els = pevekElements($, root, alts[i].css);
@@ -1696,10 +2013,74 @@ function createPevekEngine(recipe, opts) {
     o2.headers = hh;
     return o2;
   }
+  // Motor 25: sitenin herkese verdiği oturum/yaş onayı çerezleri sonraki isteklere taşınır (giriş yok, parola yok)
+  var pubJar = {};
+  var PUB_SESSION = /^(?:PHPSESSID|JSESSIONID|ci_session|laravel_session|connect\.sid|sessionid|session_id|sid|XSRF-TOKEN|csrftoken)$/i;
+  var PUB_GATE = /^(?:yas\w*|age\w*|adult\w*|over18\w*|is18\w*|\w*onay\w*|\w*consent\w*|isTrustedUser|LockUser)$/i;
+  function pubOwn(url) {
+    var h = pevekHost(url);
+    return !!siteHost && (h === siteHost || h.slice(-(siteHost.length + 1)) === '.' + siteHost);
+  }
+  function withPublic(url, o) {
+    if (!Object.keys(pubJar).length || !pubOwn(url)) return o;
+    var hh = {}, own = '';
+    Object.keys(o.headers || {}).forEach(function (k) { if (k.toLowerCase() === 'cookie') own = o.headers[k]; else hh[k] = o.headers[k]; });
+    var mine = Object.keys(pubJar).map(function (k) { return k + '=' + pubJar[k]; }).join('; ');
+    hh['Cookie'] = pevekMergeCookies(mine, own);
+    var o2 = {};
+    Object.keys(o).forEach(function (k) { o2[k] = o[k]; });
+    o2.headers = hh;
+    return o2;
+  }
+  function pubCollect(url, res) {
+    if (!pubOwn(url)) return;
+    var line = '';
+    try { line = pevekSetCookies(res); } catch (e) { }
+    String(line).split(';').forEach(function (part) {
+      var p = part.trim(), k = p.indexOf('=');
+      if (k > 0) { var n = p.slice(0, k).trim(); if (PUB_SESSION.test(n) || PUB_GATE.test(n)) pubJar[n] = p.slice(k + 1).trim(); }
+    });
+  }
+  // Sayfa betiğinin kendi yazdığı yaş onayı çerezi: document.cookie = "yasOnay=1"
+  function pubNoteBody(url, text) {
+    if (!pubOwn(url) || !text || text.length > 2000000 || String(text).indexOf('cookie') < 0) return;
+    var re = /document\.cookie\s*=\s*["']([A-Za-z0-9_]+)=([^;"'+]*)|\.cookie\(\s*["']([A-Za-z0-9_]+)["']\s*,\s*["']([^"']*)["']/g, m, n = 0;
+    while ((m = re.exec(text)) !== null && n++ < 6) {
+      var name = m[1] || m[3], value = m[2] || m[4];
+      if (name && value && PUB_GATE.test(name)) pubJar[name] = value;
+    }
+  }
+  function netFetch(url, o) {
+    return rawFetch(url, withPublic(url, o)).then(function (res) { pubCollect(url, res); return res; });
+  }
+  var subOn = false, subSink = [];
+  function subNote(url, res, text) {
+    if (!subOn || !text) return;
+    try {
+      pevekSubsScan(text, (res && res.url) || url).forEach(function (x) {
+        if (subSink.length < 40 && !subSink.some(function (y) { return y.url === x.url; })) subSink.push(x);
+      });
+    } catch (e) { }
+  }
   var doFetch = function (url, o) {
     var b = opts.budget;
     if (b && b.until && Date.now() > b.until) return Promise.reject(new Error('süre doldu'));
-    var p = recipe.auth ? ensureAuth().then(function () { return rawFetch(url, withAuth(url, o)); }) : rawFetch(url, o);
+    var p = recipe.auth ? ensureAuth().then(function () { return netFetch(url, withAuth(url, o)); }) : netFetch(url, o);
+    // Motor 27: bağlantı toplanırken gelen her metin yanıtı altyazı için taranır (oynatıcı sayfaları, çözücü API'leri)
+    if (subOn) p = p.then(function (r) {
+      try {
+        if (r && r.status < 400 && typeof r.text === 'function') {
+          var ot = r.text.bind(r);
+          r.text = function () { return ot().then(function (t) { subNote(url, r, t); return t; }); };
+          // JSON yanıtları da taranır (Kotlin tarafı gövdeyi her zaman tarar)
+          if (typeof r.json === 'function') {
+            var oj = r.json.bind(r);
+            r.json = function () { return oj().then(function (d) { try { subNote(url, r, JSON.stringify(d)); } catch (e) { } return d; }); };
+          }
+        }
+      } catch (e) { }
+      return r;
+    });
     if (typeof setTimeout === 'undefined') return p;
     return new Promise(function (resolve, reject) {
       var t = setTimeout(function () { reject(new Error('zaman aşımı: ' + url)); }, (b && b.perRequest) || 15000);
@@ -1733,6 +2114,7 @@ function createPevekEngine(recipe, opts) {
     var rh = recipe.headers || {};
     for (var k in rh) if (Object.prototype.hasOwnProperty.call(rh, k)) h[k] = rh[k];
     if (referer) h['Referer'] = referer;
+    else if (referer === '') { for (var hk in h) if (hk.toLowerCase() === 'referer') delete h[hk]; } // boş Referer: hiç gönderme (no-referrer oynatıcılar)
     return h;
   }
 
@@ -1749,6 +2131,7 @@ function createPevekEngine(recipe, opts) {
       return res.text().then(function (text) {
         var ck = '';
         try { ck = (res.headers && res.headers.get && res.headers.get('set-cookie')) || ''; } catch (e) { }
+        pubNoteBody(url, text);
         return { url: res.url || url, body: text, cookie: ck };
       });
     });
@@ -2012,6 +2395,14 @@ function createPevekEngine(recipe, opts) {
         if (k >= 0) out.splice(k, 1);
       });
     }
+    // Motor 27: kanal listesi gömülü sayfa: sayfa adresinin son parçası (kanal kodu) bazı akışlarda geçiyorsa yalnız onlar sayfanın yayınıdır
+    if (out.length > 4) {
+      var cslug = loc.split('#')[0].split('?')[0].replace(/\/+$/, '').split('/').pop().toLowerCase().replace(/\.(html?|php)$/, '').replace(/[-_]/g, '');
+      if (cslug.length >= 4 && !/^\d+$/.test(cslug)) {
+        var mine = out.filter(function (u) { return u.toLowerCase().replace(/[-_]/g, '').indexOf(cslug) >= 0; });
+        if (mine.length && mine.length < out.length) out = mine;
+      }
+    }
     return out;
   }
 
@@ -2163,6 +2554,13 @@ function createPevekEngine(recipe, opts) {
         var h = headers(pageUrl);
         h['X-Requested-With'] = 'XMLHttpRequest';
         h['Accept'] = 'application/json, text/javascript, */*; q=0.01';
+        // Motor 25: sayfadaki <meta name="_token"> / "csrf-token" jetonu (TurkAnime tipi) başlık olarak da gider
+        var metaTok = $('meta[name="_token"], meta[name="csrf-token"]').first();
+        if (metaTok.length && String(metaTok.attr('content') || '')) {
+          var mtv = String(metaTok.attr('content'));
+          if (!h['X-CSRF-TOKEN']) h['X-CSRF-TOKEN'] = mtv;
+          if (metaTok.attr('name') === '_token' && !h['token']) h['token'] = mtv;
+        }
         var o = { method: method, headers: h };
         if (method === 'POST') {
           h['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
@@ -2245,6 +2643,8 @@ function createPevekEngine(recipe, opts) {
   function finish(res) {
     // Referer'i engelleyen CDN'ler (video.twimg.com: Referer'li istek 403 verir, oynatıcılar no-referrer ile açar): boş Referer
     res.streams.forEach(function (x) { if (/^https?:\/\/video\.twimg\.com\//i.test(x.url)) x.referer = ''; });
+    // Motor 24: afiş/küçük resim adresi akış sayılmaz
+    res.streams = res.streams.filter(function (x) { return (x.m3u8 || /\.m3u8/i.test(x.url) || !pevekIsImageStream(x.url)) && !pevekIsAdMedia(x.url); });
     var clean = res.streams.filter(function (s) { return !pevekAdHint(s.url); });
     var s = clean.length ? clean.concat(res.streams.filter(function (x) { return pevekAdHint(x.url); })) : [];
     var e = res.embeds;
@@ -2391,6 +2791,7 @@ function createPevekEngine(recipe, opts) {
       return res.text().then(function (t) {
         var ck = '';
         try { ck = (res.headers && res.headers.get && res.headers.get('set-cookie')) || ''; } catch (e) { }
+        pubNoteBody(url, t);
         return { url: res.url || url, body: t, cookie: ck };
       });
     }).catch(function () { return null; });
@@ -2421,10 +2822,10 @@ function createPevekEngine(recipe, opts) {
     while ((m = r.exec(text)) !== null && n++ < max) { if (m[0] === '') { r.lastIndex++; continue; } cb(m); }
   }
 
-  function resolvePlayers(body, $, loc, referer, depth) {
+  function resolvePlayers(body, $, loc, referer, depth, reqUrl) {
     var om = /^https?:\/\/[^\/]+/.exec(loc);
     if (!om) return Promise.resolve({ streams: [], frames: [] });
-    var origin = om[0], texts = pevekRevealed(body), streams = [], frames = [];
+    var origin = om[0], texts = pevekRevealed(body), streams = [], frames = [], labels = {};
     function stream(u, ref, m3u8, extra) {
       var url = String(u).replace(/^\s+|\s+$/g, '').split('\\/').join('/');
       if (url.indexOf('http') !== 0 || /\s/.test(url) || streams.some(function (s) { return s.url === url; })) return;
@@ -2486,8 +2887,10 @@ function createPevekEngine(recipe, opts) {
           addF(m[1] === 'dc_hello' ? pevekDcHello(payload) : pevekDcUrl(payload));
         });
         eachMatch(/=\s*[A-Za-z0-9_$]+\("([^"]*)"\.split\("([^"]+)"\)\)/, t, 8, function (m) {
-          var u = pevekHdc(m[1].split('\\/').join('/'), m[2]);
-          if (u && plausible(u)) addF(u);
+          // Motor 25: CloseLoad 2026-11 anahtarı sayfa alan adına bağlar; önce eski (alan adsız), sonra alan adlı anahtar denenir
+          var payload = m[1].split('\\/').join('/'), hostName = origin.replace(/^https?:\/\//, '').replace(/:\d+$/, ''), u = null;
+          ['', hostName].forEach(function (h) { if (u == null) { var x = pevekHdc(payload, m[2], h); if (x && plausible(x)) u = x; } });
+          if (u) addF(u);
         });
         var fl = /file_link\s*=\s*["']([^"']+)["']/.exec(t);
         if (fl) { var d = pevekLatin(fl[1]); addF(d ? pevekFirstUrl(d) : null); }
@@ -2669,6 +3072,16 @@ function createPevekEngine(recipe, opts) {
         if (!u && Array.isArray(root.videoSources) && root.videoSources.length) u = root.videoSources[root.videoSources.length - 1].file;
         if (u) stream(u, u.indexOf('disk.yandex') >= 0 ? null : referer, root.hls === true || /\.m3u8/i.test(u));
         if (typeof root.videoSrc === 'string' && root.videoSrc.indexOf('http') === 0) frame(root.videoSrc);
+        // Motor 25: yanıt başka bir /embed/<kimlik> sayfasına işaret ediyorsa (PeaceMakerst → Demirören) /action/media/<kimlik> ucundan yayın adresi
+        if (u) return;
+        var er = /https?:\/\/((?:www\.)?[A-Za-z0-9.-]+\.[a-z]{2,})\/embed\/([A-Za-z0-9_-]{4,40})/.exec(r.body.split('\\/').join('/'));
+        if (!er) return;
+        return rfetch('https://' + er[1] + '/action/media/' + er[2], 'https://' + er[1] + '/embed/' + er[2]).then(function (mr) {
+          if (!mr) return;
+          function field(k) { var fm = new RegExp('"' + k + '"\\s*:\\s*"([^"]*)"', 'i').exec(mr.body); return fm ? fm[1].split('\\/').join('/') : ''; }
+          var path = field('SecurePath'), service = field('ServiceUrl'), link = path.indexOf('http') === 0 ? path : (path && service ? service.replace(/\/+$/, '') + '/' + path.replace(/^\/+/, '') : '');
+          if (link) stream(link, 'https://' + er[1] + '/', /\.m3u8/i.test(link));
+        });
       });
     });
 
@@ -2791,6 +3204,9 @@ function createPevekEngine(recipe, opts) {
         if (/^http/.test(u) && u.replace(/^https?:\/\//, '').split('/')[0] === host && srcs.indexOf(u) < 0) srcs.push(u);
       });
       var out = [], chain = Promise.resolve();
+      // Motor 24: oynatıcı/bölüm betikleri (dizi-bolum.js, player.js…) sayfada geç yer alsa da ilk max içine girer
+      var hintRe = /(player|bolum|episode|izle|watch|embed|detay|single|video)/i;
+      srcs = srcs.filter(function (u) { return hintRe.test(u.replace(/^https?:\/\/[^\/]*\/?/, '').split('?')[0]); }).concat(srcs.filter(function (u) { return !hintRe.test(u.replace(/^https?:\/\/[^\/]*\/?/, '').split('?')[0]); }));
       srcs.slice(0, max).forEach(function (u) {
         chain = chain.then(function () {
           if (scriptCache[u] != null) { out.push(scriptCache[u]); return; }
@@ -2850,6 +3266,72 @@ function createPevekEngine(recipe, opts) {
         });
       });
       return chain;
+    });
+
+    // Motor 24: kaynak düğmeleri ([data-source]) + admin-ajax POST (action, post_id, source) + sayfa betiğindeki sabit AES anahtarı/IV
+    // (CryptoJS.enc.Utf8.parse('…'), AES-CBC, base64 yanıt). Betik src="data:text/javascript;base64,…" ile de verilebilir. Kotlin encSources ile aynı.
+    task(function () {
+      if (!$) return Promise.resolve();
+      var sources = [];
+      $('[data-source]').each(function (i, el) {
+        var v = String($(el).attr('data-source') || '').replace(/^\s+|\s+$/g, '');
+        if (v && v !== 'fragman_url' && v.length < 60 && sources.indexOf(v) < 0 && sources.length < 6) sources.push(v);
+      });
+      if (!sources.length) return Promise.resolve();
+      var scripts = [body], dm, dre = /src=["']data:text\/javascript;base64,([A-Za-z0-9+\/=]+)["']/g, dn = 0;
+      while ((dm = dre.exec(body)) !== null && dn++ < 8) { var dd = pevekB64(dm[1]); if (dd) scripts.push(dd); }
+      texts.forEach(function (t) { if (scripts.indexOf(t) < 0) scripts.push(t); });
+      var keyRe = /[Kk]ey\w*\s*=\s*CryptoJS\.enc\.Utf8\.parse\(\s*(["'])(.{16,32}?)\1\s*\)/, ivRe = /[Ii][Vv]\w*\s*=\s*CryptoJS\.enc\.Utf8\.parse\(\s*(["'])(.{16}?)\1\s*\)/;
+      var js = null;
+      for (var si = 0; si < scripts.length && !js; si++) if (scripts[si].indexOf('URLSearchParams') >= 0 && keyRe.test(scripts[si]) && ivRe.test(scripts[si])) js = scripts[si];
+      if (!js) return Promise.resolve();
+      var key = pevekUtf8(keyRe.exec(js)[2]), iv = pevekUtf8(ivRe.exec(js)[2]);
+      if ([16, 24, 32].indexOf(key.length) < 0 || iv.length !== 16) return Promise.resolve();
+      var block = null, bm, bre = /URLSearchParams\(\{([^}]*)\}\)/g;
+      while (!block && (bm = bre.exec(js)) !== null) if (/["']?\w+["']?\s*:\s*source\b/.test(bm[1]) && bm[1].indexOf('action') >= 0) block = bm[1];
+      if (!block) return Promise.resolve();
+      var am = /["']action["']\s*:\s*["']([A-Za-z0-9_]+)["']/.exec(block), sm2 = /["']?(\w+)["']?\s*:\s*source\b/.exec(block);
+      if (!am || !sm2) return Promise.resolve();
+      var pm = /["']?(\w*post\w*)["']?\s*:\s*(?:(["'])([^"']*)\2|\w[\w.]*)/i.exec(block);
+      var pageId = '';
+      $('[data-jet-post-id], [data-post-id]').each(function (i, el) { if (!pageId) pageId = String($(el).attr('data-jet-post-id') || $(el).attr('data-post-id') || ''); });
+      var postKey = pm ? pm[1] : null, postVal = (pm && pm[3]) ? pm[3] : pageId;
+      var endpoint = null, ae, are = /atob\(\s*["']([A-Za-z0-9+\/=]{20,})["']\s*\)/g;
+      while (!endpoint && (ae = are.exec(js)) !== null) { var dec = pevekB64(ae[1]); if (dec && dec.indexOf('http') === 0 && dec.indexOf('admin-ajax') >= 0) endpoint = dec; }
+      if (!endpoint) scripts.forEach(function (t) { if (!endpoint) { var x = /['"]((?:https?:)?[^'"\s?]*admin-ajax\.php)['"]/.exec(t); if (x) endpoint = pevekAbs(loc, x[1].split('\\/').join('/')); } });
+      endpoint = endpoint || origin + '/wp-admin/admin-ajax.php';
+      if (endpoint.replace(/^https?:\/\//, '').split('/')[0] !== origin.replace(/^https?:\/\//, '')) return Promise.resolve();
+      var chainS = Promise.resolve();
+      sources.forEach(function (src) {
+        chainS = chainS.then(function () {
+          var form = 'action=' + encodeURIComponent(am[1]) + ((postKey && postVal) ? '&' + postKey + '=' + encodeURIComponent(postVal) : '') + '&' + sm2[1] + '=' + encodeURIComponent(src);
+          return rfetch(endpoint, loc, 'POST', form, { 'X-Requested-With': 'XMLHttpRequest' }).then(function (r) {
+            if (!r) return;
+            var ct = pevekB64Bytes(String(r.body).replace(/^\s+|\s+$/g, '').replace(/^"|"$/g, ''));
+            if (!ct || !ct.length || ct.length % 16 !== 0) return;
+            var url = null;
+            try { url = pevekFromUtf8(pevekAesCbc(key, iv, ct)).replace(/^\s+|\s+$/g, ''); } catch (e) { url = null; }
+            if (url && url.length < 2000 && /^(https?:)?\/\/\S+$/.test(url)) frame(url.indexOf('//') === 0 ? 'https:' + url : url);
+          });
+        });
+      });
+      return chainS;
+    });
+
+    // Motor 24: const WORKER_URL = '…'; const VIDEO_ID = "…" + fetch(`${WORKER_URL}/api/video?id=${encodeURIComponent(VIDEO_ID)}`) → {hlsSource:{file}, mp4Sources:[{file}]} (Kotlin workerVideo ile aynı)
+    task(function () {
+      if (depth < 1 || body.indexOf('/api/video?id=') < 0) return Promise.resolve();
+      var call = /\$\{(\w+)\}\/api\/video\?id=\$\{encodeURIComponent\((\w+)\)/.exec(body);
+      if (!call) return Promise.resolve();
+      var bm = new RegExp('(?:const|let|var)\\s+' + call[1] + '\\s*=\\s*["\'](https?:\\/\\/[^"\']+)["\']').exec(body);
+      var im = new RegExp('(?:const|let|var)\\s+' + call[2] + '\\s*=\\s*["\']([^"\']{1,80})["\']').exec(body);
+      if (!bm || !im) return Promise.resolve();
+      return rfetch(bm[1].replace(/\/+$/, '') + '/api/video?id=' + encodeURIComponent(im[1]), loc, 'GET', null, { 'Accept': 'application/json' }).then(function (r) {
+        var root = r ? pj(r.body) : null;
+        if (!root) return;
+        if (root.hlsSource && typeof root.hlsSource.file === 'string') stream(root.hlsSource.file, origin + '/', true);
+        (Array.isArray(root.mp4Sources) ? root.mp4Sources : []).forEach(function (m) { if (m && typeof m.file === 'string') stream(m.file, origin + '/', false); });
+      });
     });
 
     // Dizi biçiminde gömülü kaynak listesi: "sources":[{"name":"Turbo","url":"https://…"}] (Next.js akış verisi)
@@ -3203,7 +3685,9 @@ function createPevekEngine(recipe, opts) {
     task(function () {
       if (depth > 0 || !$) return Promise.resolve();
       var btns = pevekElements($, null, '[data-link][data-hash][data-querytype]').slice(0, 6);
-      if (!btns.length) return Promise.resolve();
+      // Motor 27: varsayılan kaynak #not-loaded[data-whatwehave] ile gelir (type=get_whatwehave)
+      var whEls = pevekElements($, null, '[data-whatwehave]'), wh = whEls.length ? whEls[0] : null;
+      if (!btns.length && !wh) return Promise.resolve();
       var epP = endpointCache['lnk:' + origin] ? Promise.resolve(endpointCache['lnk:' + origin]) : ownScripts(12).then(function (scripts) {
         var found = '/ajax/service';
         for (var i = 0; i < scripts.length; i++) {
@@ -3215,6 +3699,13 @@ function createPevekEngine(recipe, opts) {
       });
       return epP.then(function (endpoint) {
         var chain = Promise.resolve();
+        if (wh) chain = chain.then(function () {
+          var wform = 'e_id=' + encodeURIComponent(wh.attr('data-whatwehave') || '') + '&v_lang=' + encodeURIComponent(wh.attr('data-lang') || '') + '&type=get_whatwehave';
+          return rfetch(pevekAbs(loc, endpoint), loc, 'POST', wform, { 'Origin': origin, 'Accept': 'application/json, text/javascript, */*; q=0.01' }).then(function (r) {
+            var root = r ? pj(r.body) : null, ai = root && typeof root.api_iframe === 'string' ? root.api_iframe.replace(/^\s+|\s+$/g, '') : '';
+            if (ai && /^(https?:)?\/\/|^\//.test(ai)) frame(ai);
+          });
+        });
         btns.forEach(function (b) {
           chain = chain.then(function () {
             var form = 'link=' + encodeURIComponent(b.attr('data-link') || '') + '&hash=' + encodeURIComponent(b.attr('data-hash') || '') +
@@ -3376,9 +3867,10 @@ function createPevekEngine(recipe, opts) {
         });
         if (!u && t.indexOf('sources') >= 0 && (obj || /jwplayer|jwSetup|setup\(/i.test(body))) u = jwFile(t);
         if (!u || u.indexOf('.smil') >= 0 || u.indexOf('.mpd') >= 0) continue;
+        u = u.replace(/\\+\//g, '/'); // paketten açılmış metinde çift kaçışlı (https:\\/\\/…) adresler
         var full = pevekAbs(loc, u);
         if (!/^http/.test(full)) continue;
-        stream(full, origin + '/', full.indexOf('.mp4') < 0);
+        stream(full, origin + '/', full.indexOf('.m3u8') >= 0 || full.indexOf('.mp4') < 0);
         return;
       }
     });
@@ -3410,10 +3902,31 @@ function createPevekEngine(recipe, opts) {
     // Abyss / Hydrax: datas (base64 JSON) → md5 anahtarlı AES-256-CTR → sora jetonlu mp4
     guard(function () {
       var m = /(?:const|var|let)\s+datas\s*=\s*"([A-Za-z0-9+\/=_-]{40,})"/.exec(body);
-      var raw = m ? pevekB64(m[1]) : null;
-      var d = raw ? pj(raw) : null;
-      if (!d) return;
-      pevekAbyss(d).forEach(function (u) { stream(u, origin + '/', u.indexOf('.m3u8') >= 0); });
+      // Motor 24: `media` alanı JSON metninin içinde ham (UTF-8 olmayan) bayt taşır: önce Latin-1 okunur (UTF-8 okuma baytları bozar);
+      // 128-255 aralığını UTF-8 çok baytlı yazan sürüm için UTF-8 de denenir
+      var rb = m ? pevekB64Bytes(m[1]) : null;
+      if (!rb) return;
+      var rawL = '', rbi;
+      for (rbi = 0; rbi < rb.length; rbi++) rawL += String.fromCharCode(rb[rbi]);
+      [rawL, pevekB64(m[1])].some(function (raw) {
+        var d = raw ? pj(raw) : null, urls = d ? pevekAbyss(d) : [];
+        urls.forEach(function (u) { stream(u, origin + '/', u.indexOf('.m3u8') >= 0); });
+        return urls.length > 0;
+      });
+    });
+
+    // Motor 24: ses/dil seçici sayfası ("Audio select": CONFIG = {"prefix":"https://oynatici/","ready":{"hin":"Euxt-xP_f",…},"lang":{"hin":{"name":"Hindi"}}}).
+    // Her hazır seçenek ayrı bir oynatıcıya gider (prefix + kimlik); çerçeve dil etiketiyle sıraya girer (Kotlin audioSelect ile aynı).
+    guard(function () {
+      var pm = /"prefix"\s*:\s*"(https?:[^"]+)"/.exec(body), rm = /"ready"\s*:\s*\{([^{}]*)\}/.exec(body);
+      if (!pm || !rm) return;
+      var prefix = pm[1].split('\\/').join('/');
+      eachMatch(/"([A-Za-z0-9_-]{2,12})"\s*:\s*"([^"]{3,200})"/, rm[1], 10, function (m) {
+        var id = m[2].split('\\/').join('/');
+        var url = id.indexOf('http') === 0 ? id : prefix + id.replace(/^\/+/, '');
+        var nm = new RegExp('"' + m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"\\s*:\\s*\\{\\s*"name"\\s*:\\s*"([^"]{1,40})"').exec(body);
+        if (/^http/.test(url) && url !== loc && frames.indexOf(url) < 0) { frames.push(url); labels[url] = nm ? nm[1] : m[1]; }
+      });
     });
 
     // WordPress bölüm oynatıcısı (dizipod): [data-post-id] kutusu + betikteki get_episode_player benzeri eylem → admin-ajax → iframe
@@ -3426,11 +3939,16 @@ function createPevekEngine(recipe, opts) {
         if (/player/i.test((e.attr('id') || '') + ' ' + (e.attr('class') || ''))) pid = String(e.attr('data-post-id') || '').replace(/^\s+|\s+$/g, '');
       });
       if (!pid) return Promise.resolve();
-      var scripts = [body], host = pevekHost(loc), srcs = [];
+      var nonce = '';
+      $('[data-post-id][data-nonce]').each(function (i, el) { if (!nonce && String($(el).attr('data-post-id') || '').replace(/^\s+|\s+$/g, '') === pid) nonce = String($(el).attr('data-nonce') || '').replace(/^\s+|\s+$/g, ''); });
+      var scripts = [body], host = pevekHost(loc), srcs = [], allSrcs = [];
       $('script[src]').each(function (i, el) {
         var s = pevekAbs(loc, $(el).attr('src') || '');
-        if (srcs.length < 6 && /^http/.test(s) && pevekHost(s) === host && srcs.indexOf(s) < 0) srcs.push(s);
+        if (/^http/.test(s) && pevekHost(s) === host && allSrcs.indexOf(s) < 0) allSrcs.push(s);
       });
+      // Motor 24: oynatıcı/bölüm betikleri önce
+      var hintRe2 = /(player|bolum|episode|izle|watch|embed|detay|single|video)/i, pathOf = function (u) { return u.replace(/^https?:\/\/[^\/]*\/?/, '').split('?')[0]; };
+      srcs = allSrcs.filter(function (u) { return hintRe2.test(pathOf(u)); }).concat(allSrcs.filter(function (u) { return !hintRe2.test(pathOf(u)); })).slice(0, 6);
       var chain = Promise.resolve();
       srcs.forEach(function (src) {
         chain = chain.then(function () {
@@ -3443,11 +3961,13 @@ function createPevekEngine(recipe, opts) {
         scripts.forEach(function (t) {
           var re = /action['"]?\s*[:=]\s*['"]([A-Za-z0-9_]*(?:episode|player)[A-Za-z0-9_]*)['"]/g, m, n = 0;
           while ((m = re.exec(t)) !== null && n++ < 8) if (actions.indexOf(m[1]) < 0) actions.push(m[1]);
-          var re2 = /[?&]action=([A-Za-z0-9_]*(?:episode|player)[A-Za-z0-9_]*)/g;
+          var re2 = /[?&'"]action=([A-Za-z0-9_]*(?:episode|player)[A-Za-z0-9_]*)/g;
           n = 0;
           while ((m = re2.exec(t)) !== null && n++ < 8) if (actions.indexOf(m[1]) < 0) actions.push(m[1]);
         });
         actions = actions.filter(function (a) { return a !== 'doo_player_ajax'; }).slice(0, 3);
+        // Kutu data-nonce taşıyor ama betik okunamadıysa tema varsayılanı (dizibull: load_player_content)
+        if (!actions.length && nonce) actions = ['load_player_content'];
         if (!actions.length) return;
         var ajax = null;
         scripts.forEach(function (t) { if (!ajax) { var am = /['"]((?:https?:)?[^'"\s?]*admin-ajax\.php)['"]/.exec(t); if (am) ajax = pevekAbs(loc, am[1].split('\\/').join('/')); } });
@@ -3456,7 +3976,10 @@ function createPevekEngine(recipe, opts) {
         actions.forEach(function (a) {
           chain2 = chain2.then(function () {
             var q = 'action=' + encodeURIComponent(a) + '&post_id=' + encodeURIComponent(pid);
-            return rfetch(ajax + (ajax.indexOf('?') >= 0 ? '&' : '?') + q, loc, 'GET', null, xh).then(function (r) {
+            // Motor 24: kutu data-nonce taşıyorsa (dizibull: #async-player-content) site isteği nonce'lu POST ile atar
+            return (nonce ? rfetch(ajax, loc, 'POST', q + '&nonce=' + encodeURIComponent(nonce), xh) : Promise.resolve(null)).then(function (r0) {
+              return r0 || rfetch(ajax + (ajax.indexOf('?') >= 0 ? '&' : '?') + q, loc, 'GET', null, xh);
+            }).then(function (r) {
               return r || rfetch(ajax, loc, 'POST', q, xh);
             }).then(function (r) {
               var root = r ? pj(r.body) : null;
@@ -3507,9 +4030,51 @@ function createPevekEngine(recipe, opts) {
       return chain.then(function () { found.forEach(function (u) { stream(u, origin + '/', u.indexOf('.mp4') < 0); }); });
     });
 
+    // Motor 25: VK (X-Requested-With ile m3u8), Google Drive get_video_info, VidStack hex+AES, doğrudan sayfa çözücüleri
+    task(function () {
+      if (!/\/video_ext\.php\?[^#]*\boid=-?\d+/.test(loc)) return Promise.resolve();
+      return rfetch(loc, origin + '/', 'GET', null, { 'X-Requested-With': 'XMLHttpRequest' }).then(function (r) {
+        var vm = /"([^"\s]*m3u8[^"\s]*)"/.exec(r ? r.body : body);
+        if (vm) stream(vm[1].split('\\/').join('/'), origin + '/', true);
+      });
+    });
+    task(function () {
+      var dm = /^https?:\/\/((?:drive|docs)\.google\.com)\/file\/d\/([A-Za-z0-9_-]{10,})\/(?:preview|view)/.exec(loc);
+      if (!dm) return Promise.resolve();
+      return rfetch('https://' + dm[1] + '/get_video_info?docid=' + dm[2] + '&drive_originator_app=303', referer).then(function (r) {
+        var u = r ? pevekFmtStreamMap(r.body) : null;
+        if (u) stream(u, loc);
+      });
+    });
+    task(function () {
+      var fm = /#\/?([A-Za-z0-9]{4,12})$/.exec(reqUrl || loc);
+      if (depth === 0 || !fm) return Promise.resolve();
+      return rfetch(origin + '/api/v1/video?id=' + encodeURIComponent(fm[1]), loc).then(function (r) {
+        var plain = r ? pevekVidStack(r.body) : null, root = plain ? pj(plain) : null;
+        if (root && typeof root.source === 'string' && root.source.split('\\/').join('/').indexOf('http') === 0) stream(root.source.split('\\/').join('/'), origin + '/', true);
+      });
+    });
+    guard(function () {
+      var ox = pevekOxax(body);
+      if (ox) stream(ox, loc, true);
+      if (body.indexOf('stnbnb') >= 0) pevekGolge17(body).forEach(function (u) { stream(u, loc, true); });
+      if (body.indexOf('do_pl()') >= 0) pevekMyDaddy(body).forEach(function (u) { stream(u, loc, false); });
+      if (body.length < 200000 && body.split(':').length <= 4) {
+        var plain = pevekChainAes(body);
+        if (plain) {
+          var clean = pevekClean(plain), cm = /"(?:chUrl|url|file|link|src|source)"\s*:\s*"(https?:\/\/[^"]+)"/.exec(clean), cu = cm ? cm[1] : pevekFirstUrl(clean);
+          if (cu && (cm || /\.m3u8|\.mp4/.test(cu))) stream(cu, loc);
+        }
+      }
+      if (body.indexOf('://') >= 0) eachMatch(/\b[a-z][a-z0-9]{2,12}:\/\/https?:\/\/[^\s"'<>\\]+/i, body, 8, function (m) {
+        var fs = pevekFakeScheme(m[0]);
+        if (fs) stream(fs.url, fs.referer || loc);
+      });
+    });
+
     var chain = Promise.resolve();
     tasks.forEach(function (t) { chain = chain.then(t).catch(function () { }); });
-    return chain.then(function () { return { streams: streams, frames: frames }; });
+    return chain.then(function () { return { streams: streams, frames: frames, labels: labels }; });
   }
 
   /** TRGoals/InatTV şablonu: kanal kartında data-target + data-source; adres sayfa#pevekch=hedef:kimlik olur. */
@@ -3557,6 +4122,15 @@ function createPevekEngine(recipe, opts) {
   }
 
   function doLinks(pageUrl, maxPages) {
+    subSink = []; subOn = true;
+    return doLinksCore(pageUrl, maxPages).then(function (r) {
+      subOn = false;
+      if (subSink.length && r && (r.streams.length || r.embeds.length)) r.subtitles = subSink.slice();
+      return r;
+    }, function (e) { subOn = false; throw e; });
+  }
+
+  function doLinksCore(pageUrl, maxPages) {
     var lv = liveChannel(pageUrl);
     if (lv) return lv.then(function (l) { return { streams: l, embeds: [], visited: [pageUrl.split('#')[0]] }; });
     if (isM3u) {
@@ -3573,10 +4147,15 @@ function createPevekEngine(recipe, opts) {
     }
     var queue = [{ url: pageUrl, referer: firstRef, depth: 0 }];
     var altsAdded = false;
+    // Etiketli çerçevenin (dil seçeneği) sayfasından çıkan akışlar etiketi taşır
+    var curLabel = null, tagged = {};
+    function tag() { streams.forEach(function (x) { if (!tagged[x.url]) { tagged[x.url] = 1; if (curLabel && !x.label) x.label = curLabel; } }); }
 
     function step() {
-      if (!queue.length || visited.length >= maxPages) return Promise.resolve();
+      tag();
+      if (!queue.length || visited.length >= maxPages) { curLabel = null; return Promise.resolve(); }
       var job = queue.shift();
+      curLabel = job.label || null;
       if (visited.indexOf(job.url) >= 0) return step();
       visited.push(job.url);
       var reqExtra = requestHeaders(job.url, job.depth);
@@ -3605,29 +4184,37 @@ function createPevekEngine(recipe, opts) {
             if (visited.indexOf(u) < 0) queue.push({ url: u, referer: loc, depth: 0 });
           });
         }
+        // Motor 24: oynatıcı sayfası <meta name="referrer" content="no-referrer"> diyorsa kendi videosu Referer'siz istenir
+        var noRef = false;
+        if ($ && job.depth > 0) $('meta[name=referrer]').each(function (i, el) { var c = String($(el).attr('content') || '').replace(/^\s+|\s+$/g, '').toLowerCase(); if (c === 'no-referrer' || c === 'never') noRef = true; });
         findVideoUrls(r.body, $, loc).forEach(function (u) {
-          if (!streams.some(function (s) { return s.url === u; })) streams.push({ url: u, referer: loc, quality: pevekQuality(u) });
+          if (!streams.some(function (s) { return s.url === u; })) streams.push({ url: u, referer: noRef ? '' : loc, quality: pevekQuality(u) });
         });
         // Oynatıcı sayfası başka adrese yönleniyorsa (Voe vb.) oraya da git
         var rd = job.depth > 0 ? PEVEK_REDIRECT.exec(r.body) : null;
         if (rd) {
           var to = rd[1] || rd[2];
-          if (/^http/.test(to) && visited.indexOf(to) < 0 && !pevekIsJunk(to)) queue.unshift({ url: to, referer: job.referer, depth: job.depth });
+          if (/^http/.test(to) && /^https?:\/\/[^\/]+\/[^\/]/.test(to) && visited.indexOf(to) < 0 && !pevekIsJunk(to)) queue.unshift({ url: to, referer: job.referer, depth: job.depth, label: job.label });
         }
-        var resolvedFrames = [];
+        var resolvedFrames = [], resolvedLabels = {};
         var fireP = knownPlayers(r.body, loc, job.referer).then(function (list) {
           list.forEach(function (f) { if (!streams.some(function (s) { return s.url === f.url; })) streams.push(f); });
           // Oynatıcı çözücüleri (ContentX, CloseLoad/Rapid, bePlayer, getVideo, scx…): akışlar ve gizli çerçeveler
-          return resolvePlayers(r.body, $, loc, job.referer, job.depth);
+          return resolvePlayers(r.body, $, loc, job.referer, job.depth, job.url);
         }).then(function (rs) {
           rs.streams.forEach(function (f) {
+            // no-referrer sayfanın çözücü akışı: Referer gönderilmez; düz dosyada Origin de yoktur (HLS XHR'sinde Origin kalır)
+            if (noRef && f.referer && f.referer.indexOf('http') === 0 && (!f.headers || (!f.headers['Referer'] && !f.headers['X-Sp']))) {
+              var nh = {}; Object.keys(f.headers || {}).forEach(function (k) { if (k !== 'Origin' || f.m3u8) nh[k] = f.headers[k]; });
+              f = { url: f.url, referer: '', quality: f.quality, m3u8: f.m3u8, headers: nh };
+            }
             var ix = -1;
             streams.forEach(function (s, i) { if (ix < 0 && s.url === f.url) ix = i; });
             // Çözücü başlıklı (Referer/Origin) akış verdiyse, aynı adresi başlıksız bulan genel taramanın yerine geçer
             if (ix < 0) streams.push(f);
             else if ((!streams[ix].headers || !Object.keys(streams[ix].headers).length) && f.headers && Object.keys(f.headers).length) streams[ix] = f;
           });
-          resolvedFrames = rs.frames;
+          resolvedFrames = rs.frames; resolvedLabels = rs.labels || {};
         });
         var frames = $ ? pevekAll($, null, linkIframe, loc).filter(function (u) { return /^http/.test(u); }) : [];
         // YouTube'a kimlikle gömülü videolar (data-yt-id="…")
@@ -3636,6 +4223,43 @@ function createPevekEngine(recipe, opts) {
           var yu = 'https://www.youtube.com/watch?v=' + id;
           if (/^[A-Za-z0-9_-]{11}$/.test(id) && frames.indexOf(yu) < 0) frames.push(yu);
         });
+        // Motor 27: oynatıcı adresi adında canlı/oynatıcı geçen veri niteliğinde: data-canli-src="https://…/embed/tv/kanal26"
+        if ($) {
+          var dln = 0;
+          $('[data-canli-src], [data-live-src], [data-live-url], [data-canli-url], [data-yayin-src], [data-player-src], [data-embed-src], [data-iframe-src]').each(function (i, el) {
+            if (dln++ >= 6) return;
+            ['data-canli-src', 'data-live-src', 'data-live-url', 'data-canli-url', 'data-yayin-src', 'data-player-src', 'data-embed-src', 'data-iframe-src'].forEach(function (a) {
+              var v = String($(el).attr(a) || '').replace(/^\s+|\s+$/g, '');
+              if (!v) return;
+              var u = pevekAbs(loc, v);
+              if (/^http/.test(u) && frames.indexOf(u) < 0 && PEVEK_EMBED_JSON_SRC_HINT.test(u) && !PEVEK_JS_FRAME_NOT.test(u)) frames.push(u);
+            });
+          });
+        }
+        // Motor 27: kaynak listesi bir öğenin JSON niteliğinde: data-sources='[{"label":"…","type":"embed","value":"https://…"}]'
+        if ($) {
+          var dsn = 0;
+          $('[data-sources], [data-players], [data-embeds], [data-servers], [data-videos]').each(function (i, el) {
+            if (dsn++ >= 4) return;
+            ['data-sources', 'data-players', 'data-embeds', 'data-servers', 'data-videos'].forEach(function (a) {
+              var raw = String($(el).attr(a) || '').replace(/^\s+|\s+$/g, '');
+              if (raw.charAt(0) !== '[' && raw.charAt(0) !== '{') return;
+              var root; try { root = JSON.parse(raw); } catch (e) { return; }
+              (function walk(n, d) {
+                if (d > 4 || n == null) return;
+                if (Array.isArray(n)) { n.slice(0, 12).forEach(function (x) { walk(x, d + 1); }); return; }
+                if (typeof n !== 'object') return;
+                Object.keys(n).forEach(function (k) {
+                  var v = n[k];
+                  if (typeof v === 'string' && PEVEK_DATA_SOURCE_KEYS.indexOf(k.toLowerCase()) >= 0) {
+                    var u = pevekAbs(loc, v.replace(/\\\//g, '/'));
+                    if (/^http/.test(u) && frames.indexOf(u) < 0 && !PEVEK_JS_FRAME_NOT.test(u)) frames.push(u);
+                  } else walk(v, d + 1);
+                });
+              })(root, 0);
+            });
+          });
+        }
         // Kaynak listesi base64 ile saklı: <option value="PGlmcmFtZS…"> (AnimeStream teması vb.)
         if ($) {
           var b64n = 0;
@@ -3697,6 +4321,20 @@ function createPevekEngine(recipe, opts) {
           ev = pevekAbs(loc, ev);
           if (/^http/.test(ev) && frames.indexOf(ev) < 0) frames.push(ev);
         }
+        // Vizyon teması: <script class="vz-player__config">{"sources":[{"url":"https://…"}],"ads":{…}}</script>. Yalnız "sources" alınır; "ads" (ön gösterim) atlanır
+        var vzre = /<script[^>]*class=["'][^"']*vz-player__config[^"']*["'][^>]*>([\s\S]*?)<\/script>/i, vzm = vzre.exec(r.body);
+        if (vzm) {
+          var vza = PEVEK_VZ_SOURCES.exec(vzm[1]);
+          if (vza) {
+            var vzr = new RegExp(PEVEK_VZ_SRC_URL.source, 'g'), vzu, vzn = 0;
+            while ((vzu = vzr.exec(vza[1])) !== null && vzn++ < 12) {
+              var vzv = vzu[1].replace(/\\\//g, '/').replace(/\\u0026/g, '&').replace(/&amp;/g, '&');
+              if (pevekIsAdMedia(vzv) || PEVEK_JS_FRAME_NOT.test(vzv)) continue;
+              vzv = pevekAbs(loc, vzv);
+              if (/^http/.test(vzv) && frames.indexOf(vzv) < 0) frames.push(vzv);
+            }
+          }
+        }
         if ($) $('meta[itemprop=embedUrl], link[itemprop=embedUrl], meta[property="og:video:url"], meta[property="og:video:secure_url"]').each(function (i, el) {
           if (i >= 4) return;
           var e = $(el), mv = pevekAbs(loc, String(e.attr('content') || e.attr('href') || '').trim());
@@ -3718,6 +4356,14 @@ function createPevekEngine(recipe, opts) {
           if (PEVEK_JS_FRAME_NOT.test(fv)) continue;
           fv = pevekAbs(loc, fv);
           if (/^http/.test(fv) && frames.indexOf(fv) < 0) frames.push(fv);
+        }
+        // Motor 27: oynatıcı adresi betik değişkeninde: mainVideoUrl = String("https://oynatici/embed/movie?tmdb=1") (4kdizi)
+        var sve = new RegExp(PEVEK_SCRIPT_VAR_EMBED.source, 'gi'), svm, svn = 0, svText = '';
+        if ($) $('script:not([src])').each(function (i, el) { svText += ($(el).html() || '') + '\n'; });
+        while ((svm = sve.exec(svText)) !== null && svn++ < 8) {
+          var svv = svm[2].replace(/\\\//g, '/').replace(/\\u0026/g, '&').replace(/&amp;/g, '&');
+          if (PEVEK_SCRIPT_VAR_NOT.test(svm[1]) || !PEVEK_EMBED_JSON_SRC_HINT.test(svv) || PEVEK_JS_FRAME_NOT.test(svv)) continue;
+          if (frames.indexOf(svv) < 0) frames.push(svv);
         }
         var ajaxP = ($ && job.depth === 0 && links.ajax && links.ajax.length) ? runAjax($, loc) : Promise.resolve([]);
         var postP = (job.depth === 0 && job.url === pageUrl) ? inlinePosts(r.body, loc) : Promise.resolve([]);
@@ -3749,6 +4395,7 @@ function createPevekEngine(recipe, opts) {
             trailers = pevekTrailerIds(r.body, known, ldTexts);
           }
           frames = frames.filter(function (f) { var y = pevekYoutubeId(f); return !adSet[f] && !(y && trailers[y]); });
+          var ytMain = pevekMainYoutubeIds($, loc, frames);
           if (captured.length) frames.sort(function (a, b) {
             var pa = captured.some(function (h) { return a.indexOf(h) >= 0; }) ? 0 : 1;
             var pb = captured.some(function (h) { return b.indexOf(h) >= 0; }) ? 0 : 1;
@@ -3757,14 +4404,14 @@ function createPevekEngine(recipe, opts) {
           frames.forEach(function (f0) {
             if (String(f0).indexOf('\\') >= 0) return; // kaçış karakterli (çözülmemiş JSON) adres geçerli bir çerçeve değildir
             var f = fixFrame(f0);
-            if (PEVEK_VIDEO.test(f) || (captured.indexOf(pevekHost(f)) >= 0 && !PEVEK_NOT_MEDIA.test(f))) {
+            if ((PEVEK_VIDEO.test(f) && !PEVEK_EMBED_PAGE_FILE.test(f)) || (captured.indexOf(pevekHost(f)) >= 0 && !PEVEK_NOT_MEDIA.test(f) && !PEVEK_PLAYER_PAGE_PATH.test(f))) {
               if (pevekIsJunk(f)) return;
               if (!streams.some(function (s) { return s.url === f; })) streams.push({ url: f, referer: loc, quality: pevekQuality(f) });
               return;
             }
             if (pevekIsJunk(f) || pevekAdHint(f) || PEVEK_NOT_MEDIA.test(f)) return;
-            if (!embeds.some(function (e) { return e.url === f; })) embeds.push({ url: f, referer: loc });
-            if (job.depth < followDepth && !/^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(f)) queue.push({ url: f, referer: loc, depth: job.depth + 1 });
+            if (!embeds.some(function (e) { return e.url === f; })) { var ey = pevekYoutubeId(f); embeds.push(ey && ytMain[ey] ? { url: f, referer: loc, main: true } : { url: f, referer: loc }); }
+            if (job.depth < followDepth && !/^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(f)) queue.push({ url: f, referer: loc, depth: job.depth + 1, label: resolvedLabels[f] || job.label });
           });
         });
       }).catch(function (e) { log('Sayfa alınamadı: ' + job.url + ' ' + (e && e.message)); }).then(step);
@@ -3774,7 +4421,7 @@ function createPevekEngine(recipe, opts) {
       var chain = Promise.resolve();
       todo.forEach(function (s) {
         chain = chain.then(function () {
-          var h = headers(s.referer || base + '/');
+          var h = headers(s.referer === '' ? '' : (s.referer || base + '/'));
           // Akışın kendi başlıkları (X-Sp, Cookie…) yoklamaya da eklenir
           if (s.headers) Object.keys(s.headers).forEach(function (k) { h[k] = s.headers[k]; });
           h['Range'] = 'bytes=0-2047';
@@ -3796,7 +4443,7 @@ function createPevekEngine(recipe, opts) {
               if (head.charAt(0) === '{' || head.charAt(0) === '[') {
                 // Oynatma API'si: JSON içindeki video adreslerini al
                 streams.splice(streams.indexOf(s), 1);
-                return doFetch(s.url, { method: 'GET', headers: headers(s.referer || base + '/') }).then(function (r2) { return r2.text(); })
+                return doFetch(s.url, { method: 'GET', headers: headers(s.referer === '' ? '' : (s.referer || base + '/')) }).then(function (r2) { return r2.text(); })
                   .catch(function () { return t; }).then(function (full) {
                     findVideoUrls(String(full || ''), null, s.url).forEach(function (u) {
                       if (u !== s.url && PEVEK_VIDEO.test(u) && !streams.some(function (x) { return x.url === u; }))
@@ -3824,7 +4471,13 @@ function createPevekEngine(recipe, opts) {
     return step().then(probe).then(again).then(function () { return runChain(pageUrl); }).then(function (ch) {
       ch.streams.forEach(function (x) { if (!streams.some(function (y) { return y.url === x.url; })) streams.push(x); });
       ch.embeds.forEach(function (x) { if (!embeds.some(function (y) { return y.url === x.url; })) embeds.push(x); });
-      return finish({ streams: streams, embeds: embeds, visited: visited });
+      // Motor 27: zincirin verdiği oynatıcı adresleri (VK, OK.ru, ContentX…) izlenip çözücülere verilir
+      var chained = false;
+      ch.embeds.forEach(function (x) {
+        if (visited.indexOf(x.url) < 0 && !/^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(x.url)) { queue.push({ url: x.url, referer: x.referer, depth: 1 }); chained = true; }
+      });
+      var after = chained ? step().then(probe).then(again) : Promise.resolve();
+      return after.then(function () { return finish({ streams: streams, embeds: embeds, visited: visited }); });
     });
   }
 
@@ -3889,16 +4542,75 @@ function createPevekEngine(recipe, opts) {
 
 // ---------------- Nuvio sağlayıcısı ----------------
 
-function pevekTmdbTitles(tmdbId, mediaType, doFetch, cheerio, givenKey) {
+// Motor 28: Wikidata/Cinemeta isteklerinde yeniden deneme, yayma gecikmesi ve ortak önbellek.
+var PEVEK_WIKI_UA = 'Pevek/1.x (https://github.com/nojen-tv/pevek-eklentileri)';
+
+function pevekYearOf(v) {
+  var m = /^([+-]?)(\d{4})/.exec(String(v == null ? '' : v));
+  return m && m[1] !== '-' ? parseInt(m[2], 10) : null;
+}
+
+// Başlıktaki 4 haneli yıl (19xx/20xx); aranan adların kendisinde geçiyorsa ("Blade Runner 2049") yıl sayılmaz
+function pevekTitleYear(title, wanted) {
+  var m = /(?:^|[^\d])((?:19|20)\d{2})(?!\d)/.exec(String(title || ''));
+  if (!m) return null;
+  var y = parseInt(m[1], 10), own = false;
+  (wanted || []).forEach(function (w) { if (String(w).indexOf(m[1]) >= 0) own = true; });
+  return own ? null : y;
+}
+
+function pevekPickMatch(results, titles, year) {
+  var best = null, bestScore = 0;
+  (results || []).forEach(function (r) {
+    var s = 0;
+    titles.forEach(function (t) { s = Math.max(s, pevekScore(r.title, t)); });
+    var ry = r.year || pevekTitleYear(r.title, titles);
+    if (year && ry) {
+      if (Math.abs(ry - year) > 1) return; // farklı yapım: ele
+      if (ry === year) s += 0.15;
+    }
+    if (s > bestScore) { bestScore = s; best = r; }
+  });
+  return bestScore >= (year ? 0.5 : 0.75) ? best : null;
+}
+
+// extra: { seed: sağlayıcı kimliği, until: son zaman damgası (ms), sleep: function(ms) -> Promise }
+function pevekRetryFetch(doFetch, url, init, extra) {
+  extra = extra || {};
+  var sleep = extra.sleep || function (ms) { return new Promise(function (res) { if (typeof setTimeout === 'undefined') res(); else setTimeout(res, ms); }); };
+  var tries = 0;
+  function go() {
+    return doFetch(url, init).then(function (r) {
+      var st = r && r.status;
+      var bad = st === 429 || (st >= 500 && st < 600);
+      if (!bad) return r;
+      if (tries >= 2) return r;
+      tries++;
+      var wait = 500 + Math.random() * 2000;
+      try {
+        var ra = r.headers && r.headers.get && r.headers.get('retry-after');
+        var n = ra ? parseFloat(ra) : NaN;
+        if (n >= 0) wait = Math.min(n * 1000, 8000);
+      } catch (e) { }
+      if (extra.until && Date.now() + wait > extra.until) return r;
+      return sleep(wait).then(go);
+    });
+  }
+  return go();
+}
+
+function pevekTmdbTitles(tmdbId, mediaType, doFetch, cheerio, givenKey, extra) {
+  extra = extra || {};
   var kind = (mediaType === 'tv' || mediaType === 'series') ? 'tv' : 'movie';
   var key = givenKey || ((typeof TMDB_API_KEY !== 'undefined' && TMDB_API_KEY) ? TMDB_API_KEY : (typeof PEVEK_TMDB_KEY !== 'undefined' ? PEVEK_TMDB_KEY : ''));
   function uniq(list) { var o = []; list.forEach(function (x) { if (x && o.indexOf(x) < 0) o.push(x); }); return o; }
+  var EMPTY = function () { return { titles: [], year: null }; };
   // Nuvio kimliği: TMDB numarası ya da (Cinemeta kataloğundan gelen içerikte) IMDb kimliği "tt1234567".
   var id = String(tmdbId == null ? '' : tmdbId).trim().replace(/^tmdb[:\/]/, '');
   var imdb = /^tt\d{5,10}$/.test(id) ? id : null;
   if (key) {
     var api = 'https://api.themoviedb.org/3/';
-    function details(tid, k) {
+    var details = function (tid, k) {
       return doFetch(api + k + '/' + tid + '?api_key=' + key + '&language=tr-TR&append_to_response=alternative_titles,translations')
         .then(function (r) { return r.json(); }).then(function (d) {
           var date = d.release_date || d.first_air_date || '';
@@ -3911,37 +4623,111 @@ function pevekTmdbTitles(tmdbId, mediaType, doFetch, cheerio, givenKey) {
           alts.forEach(function (t) { if (t && (t.iso_3166_1 === 'TR' || t.iso_3166_1 === 'US')) list.push(t.title); });
           return { titles: uniq(list).slice(0, 8), year: date ? parseInt(date.substring(0, 4), 10) : null };
         });
-    }
+    };
     if (imdb) {
       return doFetch(api + 'find/' + imdb + '?api_key=' + key + '&external_source=imdb_id')
         .then(function (r) { return r.json(); }).then(function (f) {
           var hit = ((kind === 'tv' ? f.tv_results : f.movie_results) || [])[0] || (f.tv_results || [])[0] || (f.movie_results || [])[0];
           if (!hit) return { titles: [], year: null };
           return details(hit.id, hit.media_type === 'movie' || (f.movie_results || [])[0] === hit ? 'movie' : 'tv');
-        }).catch(function () { return { titles: [], year: null }; });
+        }).catch(EMPTY);
     }
-    return details(id, kind).catch(function () { return { titles: [], year: null }; });
+    return details(id, kind).catch(EMPTY);
   }
-  // Anahtar yoksa: Wikidata (ücretsiz, anahtarsız) TMDB numarasından Türkçe ve İngilizce adları verir.
-  // (TMDB'nin web sayfası Cloudflare korumalı olduğundan artık kullanılamıyor.)
-  var prop = imdb ? 'P345' : (kind === 'tv' ? 'P4983' : 'P4947');
-  var wd = 'https://www.wikidata.org/w/api.php?format=json&action=query&list=search&srsearch=haswbstatement:' + prop + '%3D' + encodeURIComponent(id);
-  var wh = { headers: { 'User-Agent': 'Pevek/1.0 (Nuvio provider)' } };
-  return doFetch(wd, wh).then(function (r) { return r.json(); }).then(function (d) {
-    var hit = d && d.query && d.query.search && d.query.search[0];
-    if (!hit) return { titles: [], year: null };
-    var eu = 'https://www.wikidata.org/w/api.php?format=json&action=wbgetentities&props=labels%7Caliases&languages=tr%7Cen&ids=' + hit.title;
-    return doFetch(eu, wh).then(function (r) { return r.json(); }).then(function (e) {
-      var ent = e && e.entities && e.entities[hit.title];
-      if (!ent) return { titles: [], year: null };
-      var list = [];
-      ['tr', 'en'].forEach(function (lang) {
-        if (ent.labels && ent.labels[lang]) list.push(ent.labels[lang].value);
-        ((ent.aliases && ent.aliases[lang]) || []).slice(0, 3).forEach(function (a) { list.push(a.value); });
-      });
-      return { titles: uniq(list), year: null };
+
+  // Anahtar yoksa: ortak önbellek (aynı ortamdaki tüm sağlayıcılar tek istek atar; uçuştaki istek paylaşılır)
+  var g = typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : {});
+  var cache = g.__pevekTitleCache || (g.__pevekTitleCache = {});
+  var ck = kind + ':' + id;
+  if (cache[ck]) return cache[ck];
+  var p = pevekKeylessTitles(id, imdb, kind, doFetch, extra, uniq).then(function (r) {
+    if (!r.titles.length) delete cache[ck]; // başarısızlık önbelleğe alınmaz
+    return r;
+  }, function () { delete cache[ck]; return EMPTY(); });
+  cache[ck] = p;
+  return p;
+}
+
+// Anahtarsız yol: IMDb ise Cinemeta; Wikidata (TMDB/IMDb numarasından ad + yıl); Türkçe ad yoksa Cinemeta'dan İngilizce ad + yıl.
+function pevekKeylessTitles(id, imdb, kind, doFetch, extra, uniq) {
+  var wh = { headers: { 'User-Agent': PEVEK_WIKI_UA, 'Accept': 'application/json' } };
+  var rf = { until: extra.until, sleep: extra.sleep };
+  var sleep = extra.sleep || function (ms) { return new Promise(function (res) { if (typeof setTimeout === 'undefined') res(); else setTimeout(res, ms); }); };
+  function wfetch(url) {
+    return pevekRetryFetch(doFetch, url, wh, rf).then(function (r) {
+      if (r && r.status && r.status >= 400) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (d) {
+      if (d && d.error) throw new Error('wikidata ' + (d.error.code || ''));
+      return d;
     });
-  }).catch(function () { return { titles: [], year: null }; });
+  }
+  function cinemeta(tt) {
+    var u = 'https://v3-cinemeta.strem.io/meta/' + (kind === 'tv' ? 'series' : 'movie') + '/' + tt + '.json';
+    return pevekRetryFetch(doFetch, u, { headers: { 'Accept': 'application/json' } }, rf).then(function (r) {
+      if (r && r.status && r.status >= 400) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (d) {
+      var m = d && d.meta;
+      if (!m || !m.name) return { titles: [], year: null };
+      var y = pevekYearOf(m.year) || pevekYearOf(m.releaseInfo) || pevekYearOf(m.released);
+      return { titles: [m.name], year: y };
+    }).catch(function () { return { titles: [], year: null }; });
+  }
+  function merge(w, c) {
+    return { titles: uniq((w.titles || []).concat(c.titles || [])), year: w.year || c.year || null };
+  }
+  function wikidata() {
+    var prop = imdb ? 'P345' : (kind === 'tv' ? 'P4983' : 'P4947');
+    var wd = 'https://www.wikidata.org/w/api.php?format=json&maxlag=5&action=query&list=search&srsearch=haswbstatement:' + prop + '%3D' + encodeURIComponent(id);
+    return wfetch(wd).then(function (d) {
+      var hit = d && d.query && d.query.search && d.query.search[0];
+      if (!hit) return { titles: [], year: null, imdb: imdb };
+      var eu = 'https://www.wikidata.org/w/api.php?format=json&maxlag=5&action=wbgetentities&props=labels%7Caliases%7Cclaims&languages=tr%7Cen&ids=' + hit.title;
+      return wfetch(eu).then(function (e) {
+        var ent = e && e.entities && e.entities[hit.title];
+        if (!ent) return { titles: [], year: null, imdb: imdb };
+        var list = [], hasTr = false;
+        ['tr', 'en'].forEach(function (lang) {
+          if (ent.labels && ent.labels[lang]) { list.push(ent.labels[lang].value); if (lang === 'tr') hasTr = true; }
+          ((ent.aliases && ent.aliases[lang]) || []).slice(0, 3).forEach(function (a) { list.push(a.value); });
+        });
+        var claims = ent.claims || {};
+        function years(p) {
+          var o = [];
+          (claims[p] || []).forEach(function (c) {
+            var v = c && c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value;
+            var y = pevekYearOf(v && v.time);
+            if (y) o.push(y);
+          });
+          return o.length ? Math.min.apply(null, o) : null;
+        }
+        var year = kind === 'tv' ? (years('P580') || years('P577')) : years('P577');
+        var tt = imdb;
+        if (!tt) {
+          var c345 = claims.P345 && claims.P345[0] && claims.P345[0].mainsnak && claims.P345[0].mainsnak.datavalue;
+          if (c345 && /^tt\d{5,10}$/.test(String(c345.value))) tt = c345.value;
+        }
+        return { titles: uniq(list), year: year, hasTr: hasTr, imdb: tt };
+      });
+    });
+  }
+  var spread = extra.seed ? (function () { var h = 0, s = String(extra.seed); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h % 1201; })() : 0;
+  var start = spread > 0 ? sleep(spread) : Promise.resolve();
+  return start.then(function () {
+    if (imdb) {
+      // IMDb kimliği: önce Cinemeta (tek ve hafif istek), ardından Wikidata'dan Türkçe adlar (olmazsa yalnız Cinemeta)
+      return cinemeta(imdb).then(function (c) {
+        return wikidata().then(function (w) { return merge(w, c); }, function () { return c; });
+      });
+    }
+    return wikidata().then(function (w) {
+      if (w.imdb && (!w.hasTr || !w.year)) {
+        return cinemeta(w.imdb).then(function (c) { return w.hasTr ? merge(w, c) : merge(c, w); });
+      }
+      return w;
+    }, function () { return { titles: [], year: null }; });
+  });
 }
 
 function createPevekProvider(recipe, opts) {
@@ -3953,16 +4739,7 @@ function createPevekProvider(recipe, opts) {
   var cheerio = opts.cheerio || pevekCheerio();
   var tag = '[' + recipe.name + ']';
 
-  function pick(results, titles, year) {
-    var best = null, bestScore = 0;
-    results.forEach(function (r) {
-      var s = 0;
-      titles.forEach(function (t) { s = Math.max(s, pevekScore(r.title, t)); });
-      if (year && r.year) s += (r.year === year ? 0.15 : -0.2);
-      if (s > bestScore) { bestScore = s; best = r; }
-    });
-    return bestScore >= 0.5 ? best : null;
-  }
+  var pick = pevekPickMatch;
 
   // Akış listesi hazır olunca uzantısız adresler için yapılan "HLS mi?" yoklamasına tanınan ek süre (bütçe bittikten sonra)
   var SNIFF_EXTRA_MS = 7000;
@@ -3973,13 +4750,16 @@ function createPevekProvider(recipe, opts) {
     if (recipe.m3u) return Promise.resolve([]);
     var budgetMs = opts.budgetMs || 25000;
     opts.budget.until = Date.now() + budgetMs;
-    var work = pevekTmdbTitles(tmdbId, mediaType, doFetch, cheerio, opts.tmdbApiKey).then(function (meta) {
+    var work = pevekTmdbTitles(tmdbId, mediaType, doFetch, cheerio, opts.tmdbApiKey, { seed: recipe.id, until: opts.budget.until - 5000, sleep: opts.sleep }).then(function (meta) {
       var titles = meta.titles;
-      if (!titles.length) return [];
+      if (!titles.length) { console.log(tag + ' başlık bulunamadı (TMDB anahtarı eklenirse daha güvenilir)'); return []; }
+      // Önce tarif dilindeki (tr-TR) ve özgün adlar; sonuç çıkmazsa ilk adlar "ad yıl" biçimiyle de denenir
+      var queries = titles.slice();
+      if (meta.year) titles.slice(0, 3).forEach(function (t) { queries.push(t + ' ' + meta.year); });
       var i = 0;
       function tryNext() {
-        if (i >= titles.length) return Promise.resolve(null);
-        var q = titles[i++];
+        if (i >= queries.length) return Promise.resolve(null);
+        var q = queries[i++];
         return engine.search(q).then(function (res) { return pick(res, titles, meta.year) || tryNext(); })
           .catch(function () { return tryNext(); });
       }
@@ -4013,14 +4793,16 @@ function createPevekProvider(recipe, opts) {
             });
             return Promise.all(sniff).then(function () { return res; });
           }).then(function (res) {
+            // Motor 27: sayfaların verdiği altyazılar (Stremio biçimi) her akışa eklenir
+            var subs = (res.subtitles || []).slice(0, 24).map(function (x, i) { return { id: 'pevek' + i, url: x.url, lang: x.lang }; });
             return res.streams.map(function (st) {
               var ref = st.referer === '' ? '' : (st.referer || String(recipe.mainUrl).trim().replace(/\/+$/, '') + '/');
-              var h = { 'User-Agent': PEVEK_UA };
+              var h = { 'User-Agent': PEVEK_UA, 'Accept': '*/*' }; // Motor 27: Accept'siz isteğe 404 veren uçlar (hotstream)
               if (ref) { h['Referer'] = ref; h['Origin'] = pevekOrigin(ref); }
               if (st.headers) Object.keys(st.headers).forEach(function (k) { h[k] = st.headers[k]; });
               return {
                 name: recipe.name,
-                title: info.title + (isTv ? ' S' + (season || 1) + 'E' + (episode || 1) : '') + '\n' + pevekHost(st.url) + ' • ' + st.quality,
+                title: info.title + (isTv ? ' S' + (season || 1) + 'E' + (episode || 1) : '') + '\n' + (st.label ? st.label + ' • ' : '') + pevekHost(st.url) + ' • ' + st.quality,
                 url: st.url,
                 quality: st.quality,
                 provider: recipe.id,
@@ -4028,7 +4810,8 @@ function createPevekProvider(recipe, opts) {
                 type: st.m3u8 ? 'hls' : undefined,
                 headers: h,
                 // Nuvio'nun oynatıcısı başlıkları buradan alır (Referer olmadan çoğu sunucu 403 verir).
-                behaviorHints: { notWebReady: true, proxyHeaders: { request: h }, videoFormat: st.m3u8 ? 'hls' : undefined }
+                behaviorHints: { notWebReady: true, proxyHeaders: { request: h }, videoFormat: st.m3u8 ? 'hls' : undefined },
+                subtitles: subs.length ? subs : undefined
               };
             });
           });
@@ -4050,7 +4833,7 @@ function createPevekProvider(recipe, opts) {
 }
 
 if (typeof module !== 'undefined' && module.exports && typeof PEVEK_RECIPE === 'undefined') {
-  module.exports = { pevekAuthSettings: pevekAuthSettings, pevekAuthFill: pevekAuthFill, pevekMergeCookies: pevekMergeCookies, createPevekEngine: createPevekEngine, createPevekProvider: createPevekProvider, pevekAbs: pevekAbs, pevekParseSel: pevekParseSel, pevekScore: pevekScore, pevekSameSite: pevekSameSite, pevekM3uParse: pevekM3uParse, pevekM3uLooksLikeList: pevekM3uLooksLikeList, pevekM3uWithHeaders: pevekM3uWithHeaders, pevekM3uSplit: pevekM3uSplit,
-    pevekSha256Words: pevekSha256Words, pevekMd5: pevekMd5, pevekAesCtr: pevekAesCtr, pevekAscii: pevekAscii, pevekHex: pevekHex, pevekAbyssToken: pevekAbyssToken, pevekVidrame: pevekVidrame, pevekAesCbc: pevekAesCbc, pevekUtf8: pevekUtf8, pevekEvpKdf: pevekEvpKdf,
-    pevekNpGate: pevekNpGate, pevekHdc: pevekHdc, pevekDcUrl: pevekDcUrl, pevekDcHello: pevekDcHello, pevekRapid: pevekRapid, pevekVixolity: pevekVixolity, pevekBePlayer: pevekBePlayer };
+  module.exports = { pevekTmdbTitles: pevekTmdbTitles, pevekPickMatch: pevekPickMatch, pevekIsAdMedia: pevekIsAdMedia, pevekSubsScan: pevekSubsScan, pevekAuthSettings: pevekAuthSettings, pevekAuthFill: pevekAuthFill, pevekMergeCookies: pevekMergeCookies, createPevekEngine: createPevekEngine, createPevekProvider: createPevekProvider, pevekAbs: pevekAbs, pevekParseSel: pevekParseSel, pevekScore: pevekScore, pevekSameSite: pevekSameSite, pevekM3uParse: pevekM3uParse, pevekM3uLooksLikeList: pevekM3uLooksLikeList, pevekM3uWithHeaders: pevekM3uWithHeaders, pevekM3uSplit: pevekM3uSplit,
+    pevekSha256Words: pevekSha256Words, pevekMd5: pevekMd5, pevekAesCtr: pevekAesCtr, pevekAscii: pevekAscii, pevekHex: pevekHex, pevekAbyssToken: pevekAbyssToken, pevekIsImageStream: pevekIsImageStream, pevekVidrame: pevekVidrame, pevekAesCbc: pevekAesCbc, pevekUtf8: pevekUtf8, pevekEvpKdf: pevekEvpKdf,
+    pevekNpGate: pevekNpGate, pevekRevealed: pevekRevealed, pevekOxax: pevekOxax, pevekGolge17: pevekGolge17, pevekChainAes: pevekChainAes, pevekMyDaddy: pevekMyDaddy, pevekVidStack: pevekVidStack, pevekFmtStreamMap: pevekFmtStreamMap, pevekFakeScheme: pevekFakeScheme, pevekHdc: pevekHdc, pevekDcUrl: pevekDcUrl, pevekDcHello: pevekDcHello, pevekRapid: pevekRapid, pevekVixolity: pevekVixolity, pevekBePlayer: pevekBePlayer };
 }

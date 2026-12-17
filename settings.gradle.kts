@@ -1,3 +1,13 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        google()
+        mavenCentral()
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
+        maven("https://jitpack.io")
+    }
+}
+
 rootProject.name = "PevekEklentileri"
 
 // tools/generate.mjs her site ve paket için generated/<Modul> klasörü üretir.

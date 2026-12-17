@@ -9,7 +9,8 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /** Oynatıcı çözücülerinin sonucu: doğrudan akışlar ve izlenmesi gereken gömülü sayfalar. */
-data class Resolved(val streams: List<StreamLink>, val frames: List<String>)
+/** [labels]: çerçeve adresi → seçenek etiketi (ses dili gibi); çerçeveden çıkan akışlar bu etiketi taşır. */
+data class Resolved(val streams: List<StreamLink>, val frames: List<String>, val labels: Map<String, String> = emptyMap())
 
 /**
  * Gömülü oynatıcıların gizleme yöntemleri için saf (ağsız) çözücüler.
@@ -79,8 +80,11 @@ object Dec {
         return firstUrl(t.split("|").getOrElse(1) { t })
     }
 
-    /** HDFilmCehennemi 2026: "yük".split("ayraç") çağrısındaki parçalı şifre. */
-    fun hdc(payload: String, sep: String): String? = runCatching {
+    /**
+     * HDFilmCehennemi 2026: "yük".split("ayraç") çağrısındaki parçalı şifre.
+     * Motor 25: [host] doluysa anahtar parçasının sonuna eklenir (CloseLoad 2026-11: anahtar sayfa alan adına bağlı).
+     */
+    fun hdc(payload: String, sep: String, host: String = ""): String? = runCatching {
         val raw = payload.split(sep)
         if (raw.size < 3) return null
         val chunks = raw.toMutableList()
@@ -89,7 +93,7 @@ object Dec {
         val i2 = 8 + (n % 5)
         if (i1 >= chunks.size || i2 >= chunks.size) return null
         val a = chunks.removeAt(i2)
-        val b = chunks.removeAt(i1)
+        val b = chunks.removeAt(i1) + host
         var s = chunks.joinToString("")
         if (a.length > 2048) s = s.reversed()
         var k = 0
@@ -384,6 +388,110 @@ object Dec {
         val t1 = b64NoPad(aesCtr(k2, k2.copyOf(16), path.toByteArray(Charsets.UTF_8)))
         return b64NoPad(t1.toByteArray(Charsets.US_ASCII))
     }
+
+    // ---------------- Motor 25: ek çıkarıcı yöntemleri ----------------
+
+    private val OXAX_KEYS = listOf("556G3", "556G3D", "556G3DQ", "556G3DQ1", "556G3DQ1V")
+
+    /**
+     * Playerjs sayfası: `var kodk="…"; var kos="…"; new Playerjs("<2 karakter><base64>")`. İlk iki karakter atılır, araya serpiştirilmiş
+     * `F`/`//` + base64(anahtar) çöpleri silinir, kalan base64 → URL kaçışı çözülür; içindeki `{v1}…{v2}…` kodk/kos ile birleşir.
+     */
+    fun oxax(html: String): String? = runCatching {
+        val kodk = Regex("var\\s+kodk\\s*=\\s*\"([^\"]*)\"").find(html)?.groupValues?.get(1) ?: return null
+        val kos = Regex("var\\s+kos\\s*=\\s*\"([^\"]*)\"").find(html)?.groupValues?.get(1) ?: return null
+        var s = Regex("new\\s+Playerjs\\(\\s*\"([^\"]+)\"").find(html)?.groupValues?.get(1)?.drop(2) ?: return null
+        for (k in OXAX_KEYS.reversed()) {
+            val enc = java.util.Base64.getEncoder().encodeToString(URLEncoder.encode(k, "UTF-8").toByteArray())
+            for (e in listOf(enc, enc.trimEnd('='))) s = s.replace("F$e", "").replace("//$e", "")
+        }
+        val plain = java.net.URLDecoder.decode((RecipeEngine.decodeB64(s) ?: return null).replace("+", "%2B"), "UTF-8")
+        val m = Regex("\\{v1\\}(.*?)\\{v2\\}([a-zA-Z0-9]*)").find(plain) ?: return null
+        (kodk + m.groupValues[1] + kos + m.groupValues[2]).takeIf { it.startsWith("http") && it.none { ch -> ch.isWhitespace() } }
+    }.getOrNull()
+
+    /**
+     * Sayfa `=window['atob']("kimlik")`, `window.stnbnb=[atob("alanadı"),…]` ve `window.streamradardomil=[atob("yol")…]` verir;
+     * akış https://<alan adı><yol>/i/1.1.1.1/<kimlik>/playlist.m3u8 olur. Alan adı dizisindeki her aday döner (en çok 3).
+     */
+    fun golge17(html: String): List<String> {
+        val t = html.replace(Regex("\\s+"), "")
+        val id = Regex("=window\\['atob']\\(\"(.*?)\"").find(t)?.groupValues?.get(1)?.let { RecipeEngine.decodeB64(it) } ?: return emptyList()
+        val hosts = Regex("window\\.stnbnb=\\[(.*?)]").find(t)?.groupValues?.get(1) ?: return emptyList()
+        val tail = Regex("window\\.streamradardomil=\\[atob\\(\"(.*?)\"\\)").find(t)?.groupValues?.get(1)?.let { RecipeEngine.decodeB64(it) } ?: return emptyList()
+        return Regex("atob\\(\"(.*?)\"\\)").findAll(hosts).mapNotNull { RecipeEngine.decodeB64(it.groupValues[1]) }.take(3)
+            .map { "https://$it$tail/i/1.1.1.1/$id/playlist.m3u8" }.toList()
+    }
+
+    private val CHAIN_PART = Regex("^[A-Za-z0-9+/=]{16,}:[A-Za-z0-9+/=]{16,}$")
+
+    private fun aesKeyIv(b64Content: String, key: ByteArray): String? = runCatching {
+        if (key.size != 16 && key.size != 24 && key.size != 32) return null
+        val c = Cipher.getInstance("AES/CBC/PKCS5Padding")
+        c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(key.copyOf(16)))
+        String(c.doFinal(RecipeEngine.decodeB64Bytes(b64Content) ?: return null), Charsets.UTF_8)
+    }.getOrNull()
+
+    /**
+     * İç içe şifreli yanıt: `<base64 içerik>:<base64 anahtar>`; AES-CBC, iv = anahtar. Çözülen metin yine aynı biçimdeyse
+     * (en çok 3 katman) sürer; sonunda düz metin döner. Anahtar yanıtın kendisinde olduğundan sır gerekmez.
+     */
+    fun chainAes(text: String): String? {
+        var cur = text.trim()
+        if (cur.length > 200_000 || !CHAIN_PART.matches(cur)) return null
+        var any = false
+        repeat(3) {
+            if (!CHAIN_PART.matches(cur)) return if (any) cur else null
+            val i = cur.indexOf(':')
+            val key = RecipeEngine.decodeB64Bytes(cur.substring(i + 1)) ?: return if (any) cur else null
+            cur = aesKeyIv(cur.substring(0, i), key)?.trim() ?: return if (any) cur else null
+            any = true
+        }
+        return if (any) cur else null
+    }
+
+    /** `do_pl()` betiği: replaceAll(…, a+b+c) değişkenlerinden https://<a>/pubs/<c>/<kalite>.mp4 adresleri. */
+    fun myDaddy(html: String): List<String> {
+        if ("do_pl()" !in html) return emptyList()
+        val jw = html.substringAfter("replaceAll").substringAfter(",").substringBefore(")")
+        val p = jw.split("+").map { it.trim().removeSurrounding("\"") }
+        if (p.size < 3 || p[0].isEmpty() || p[2].isEmpty()) return emptyList()
+        val first = Regex(Regex.escape(p[0]) + "\\s*=\\s*\"(.*?)\";").find(html)?.groupValues?.get(1)?.removePrefix("//")?.removeSuffix("/") ?: return emptyList()
+        val third = Regex(Regex.escape(p[2]) + "\\s*=\\s*\"(.*?)\";").find(html)?.groupValues?.get(1) ?: return emptyList()
+        if (first.isEmpty() || third.isEmpty() || first.any { it.isWhitespace() || it == '"' }) return emptyList()
+        return Regex("title=\\\\?\"(\\d+p|4K)").findAll(html).map { it.groupValues[1] }.map { if (it == "4K") "2160" else it.dropLast(1) }.distinct()
+            .map { "https://$first/pubs/$third/$it.mp4" }.toList()
+    }
+
+    /** VidStack: onaltılık yanıt AES-CBC (anahtar ve iv sabit adaylardan); çözülen JSON metni ya da null. */
+    fun vidStack(hex: String): String? {
+        val clean = hex.filter { !it.isWhitespace() }
+        if (clean.length < 32 || clean.length % 2 != 0 || !clean.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+        val data = hexBytes(clean)
+        for (iv in listOf("1234567890oiuytr", "0123456789abcdef")) {
+            val plain = runCatching {
+                val c = Cipher.getInstance("AES/CBC/PKCS5Padding")
+                c.init(Cipher.DECRYPT_MODE, SecretKeySpec("kiemtienmua911ca".toByteArray(), "AES"), IvParameterSpec(iv.toByteArray()))
+                String(c.doFinal(data), Charsets.UTF_8)
+            }.getOrNull()?.trim()
+            if (plain != null && plain.startsWith("{")) return plain
+        }
+        return null
+    }
+
+    /** Google Drive `get_video_info` yanıtı: fmt_stream_map (URL kodlu, `|` ile ayrık) içindeki son adres. */
+    fun fmtStreamMap(text: String): String? = runCatching {
+        val raw = Regex("[?&]fmt_stream_map=([^&]*)").find(text)?.groupValues?.get(1) ?: return null
+        java.net.URLDecoder.decode(raw, "UTF-8").split("|").last().split(",").first().takeIf { it.startsWith("http") }
+    }.getOrNull()
+
+    /** `golge7://https://akış%7Chttps://köken` gibi sahte şemalı bağlantı: (akış adresi, köken/Referer). */
+    fun fakeScheme(s: String): Pair<String, String?>? {
+        val m = Regex("\\b([a-z][a-z0-9]{2,12})://(https?://[^\\s\"'<>\\\\|]+?)(?:%7C|\\|)+((?:https?://)?[^\\s\"'<>\\\\|%]*)", RegexOption.IGNORE_CASE).find(s) ?: return null
+        if (m.groupValues[1].lowercase().let { it == "http" || it == "https" }) return null
+        val ref = m.groupValues[3].takeIf { it.startsWith("http") }
+        return m.groupValues[2] to ref
+    }
 }
 
 /**
@@ -396,9 +504,12 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
     private class Ctx(
         val body: String, val doc: Document, val loc: String, val referer: String, val depth: Int,
         val origin: String, val texts: List<String>,
+        /** İstenen adres (yanıt adresi `#parça` taşımaz; VidStack gibi oynatıcılar kimliği parçada taşır). */
+        val reqUrl: String = loc,
     ) {
         val streams = ArrayList<StreamLink>()
         val frames = LinkedHashSet<String>()
+        val labels = LinkedHashMap<String, String>()
 
         fun stream(u: String, ref: String?, m3u8: Boolean? = null, extra: Map<String, String> = emptyMap()) {
             val url = u.trim().replace("\\/", "/")
@@ -488,9 +599,9 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
 
     // ---------------- ana giriş ----------------
 
-    suspend fun resolve(body: String, doc: Document, loc: String, referer: String, depth: Int, texts: List<String>): Resolved {
+    suspend fun resolve(body: String, doc: Document, loc: String, referer: String, depth: Int, texts: List<String>, reqUrl: String = loc): Resolved {
         val origin = ORIGIN.find(loc)?.value ?: return Resolved(emptyList(), emptyList())
-        val c = Ctx(body, doc, loc, referer, depth, origin, texts)
+        val c = Ctx(body, doc, loc, referer, depth, origin, texts, reqUrl)
         runCatching { contentX(c) }
         runCatching { closeLoad(c) }
         runCatching { scx(c) }
@@ -511,6 +622,8 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
         runCatching { videoPlays(c) }
         runCatching { royal(c) }
         runCatching { encPlayer(c) }
+        runCatching { encSources(c) }
+        runCatching { workerVideo(c) }
         runCatching { sourceLists(c) }
         runCatching { templated(c) }
         runCatching { dataPaths(c) }
@@ -533,11 +646,16 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
         runCatching { wishShell(c) }
         runCatching { turbo(c) }
         runCatching { abyss(c) }
+        runCatching { audioSelect(c) }
         runCatching { episodePlayer(c) }
         runCatching { liveHls(c) }
         runCatching { tmdPlayer(c) }
         runCatching { liveTable(c) }
-        return Resolved(c.streams, c.frames.toList())
+        runCatching { vkVideo(c) }
+        runCatching { driveVideo(c) }
+        runCatching { vidStack(c) }
+        runCatching { motor25Pages(c) }
+        return Resolved(c.streams, c.frames.toList(), c.labels)
     }
 
     // ---------------- 1. ContentX ailesi ----------------
@@ -578,7 +696,9 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
                 (if (m.groupValues[1] == "dc_hello") Dec.dcHello(payload) else Dec.dcUrl(payload))?.let(found::add)
             }
             HDC_SPLIT.findAll(t).take(8).forEach { m ->
-                Dec.hdc(m.groupValues[1].replace("\\/", "/"), m.groupValues[2])?.takeIf { plausible(it) }?.let(found::add)
+                // Motor 25: CloseLoad 2026-11 anahtarı sayfa alan adına bağlar; önce eski (alan adsız), sonra alan adlı anahtar denenir
+                val payload = m.groupValues[1].replace("\\/", "/")
+                listOf("", c.origin.substringAfter("://").substringBefore(':')).firstNotNullOfOrNull { h -> Dec.hdc(payload, m.groupValues[2], h)?.takeIf { plausible(it) } }?.let(found::add)
             }
             FILE_LINK.find(t)?.let { m -> Dec.latin(m.groupValues[1])?.let { Dec.firstUrl(it) }?.let(found::add) }
             if ("function" in t && "([" in t) Dec.rapid(t)?.let(found::add)
@@ -743,6 +863,19 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
         if (u == null) u = ((root["videoSources"] as? List<*>)?.lastOrNull() as? Map<*, *>)?.get("file") as? String
         if (u != null) c.stream(u, if (u.contains("disk.yandex")) null else c.referer, root["hls"] == true || RecipeEngine.isM3u8(u))
         (root["videoSrc"] as? String)?.takeIf { it.startsWith("http") }?.let { c.frame(it) }
+        // Motor 25: yanıt kendi akışını vermeyip başka bir /embed/<kimlik> sayfasına işaret ediyorsa (PeaceMakerst → Demirören)
+        // o sayfanın /action/media/<kimlik> ucundan yayın adresi alınır
+        if (u == null) {
+            val m = EMBED_REF.find(text.replace("\\/", "/")) ?: return
+            val host = m.groupValues[1]
+            val j = fetch("https://$host/action/media/${m.groupValues[2]}", "https://$host/embed/${m.groupValues[2]}")?.body ?: return
+            fun field(k: String) = Regex("\"$k\"\\s*:\\s*\"([^\"]*)\"", RegexOption.IGNORE_CASE).find(j)?.groupValues?.get(1)?.replace("\\/", "/").orEmpty()
+            val path = field("SecurePath")
+            if (path.isEmpty()) return
+            val service = field("ServiceUrl")
+            val link = if (path.startsWith("http")) path else if (service.isNotEmpty()) service.trimEnd('/') + "/" + path.trimStart('/') else return
+            c.stream(link, "https://$host/", RecipeEngine.isM3u8(link))
+        }
     }
 
     private suspend fun setFilm(c: Ctx) {
@@ -838,7 +971,10 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
     private suspend fun ownScripts(c: Ctx, max: Int): List<String> {
         val host = c.origin.substringAfter("://")
         val out = ArrayList<String>()
-        for (src in c.doc.select("script[src]").map { Sel.absolutize(c.loc, it.attr("src")) }.filter { it.startsWith("http") && it.substringAfter("://").substringBefore('/') == host }.distinct().take(max)) {
+        val own = c.doc.select("script[src]").map { Sel.absolutize(c.loc, it.attr("src")) }.filter { it.startsWith("http") && it.substringAfter("://").substringBefore('/') == host }.distinct()
+        // Motor 24: oynatıcı/bölüm betikleri (dizi-bolum.js, player.js…) sayfada geç yer alsa da ilk [max] içine girer
+        val ordered = own.filter { SCRIPT_HINT.containsMatchIn(it.substringAfter("://").substringAfter('/').substringBefore('?')) } + own.filter { !SCRIPT_HINT.containsMatchIn(it.substringAfter("://").substringAfter('/').substringBefore('?')) }
+        for (src in ordered.take(max)) {
             val js = scriptCache[src] ?: (fetch(src, c.loc)?.body ?: continue).also { scriptCache[src] = it }
             out += js
         }
@@ -873,6 +1009,61 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
             }
             url?.let { c.frame(it) }
         }
+    }
+
+
+    /**
+     * Motor 24: kaynak düğmeleri (`[data-source]`) + admin-ajax POST (`action`, `post_id`, `source`) + sayfa betiğindeki sabit
+     * AES anahtarı/IV (`CryptoJS.enc.Utf8.parse('…')`, AES-CBC, base64 yanıt). Betik `src="data:text/javascript;base64,…"` ile de verilebilir.
+     * Çözülen adres çerçeve olur; anahtar sayfanın kendi betiğinde açıkça durur (sayfa bunu tarayıcıda da aynen kullanır).
+     */
+    private suspend fun encSources(c: Ctx) {
+        val sources = c.doc.select("[data-source]").map { it.attr("data-source").trim() }.filter { it.isNotEmpty() && it != "fragman_url" && it.length < 60 }.distinct().take(6)
+        if (sources.isEmpty()) return
+        val scripts = (listOf(c.body) + DATA_JS.findAll(c.body).take(8).mapNotNull { RecipeEngine.decodeB64(it.groupValues[1]) } + c.texts).distinct()
+        val js = scripts.firstOrNull { "URLSearchParams" in it && SRC_KEY.containsMatchIn(it) && SRC_IV.containsMatchIn(it) } ?: return
+        val key = SRC_KEY.find(js)!!.groupValues[2].toByteArray(Charsets.UTF_8)
+        val iv = SRC_IV.find(js)!!.groupValues[2].toByteArray(Charsets.UTF_8)
+        if (key.size !in intArrayOf(16, 24, 32) || iv.size != 16) return
+        val block = URL_PARAMS.findAll(js).map { it.groupValues[1] }.firstOrNull { SRC_VALUE.containsMatchIn(it) && "action" in it } ?: return
+        val action = ACTION_KV.find(block)?.groupValues?.get(1) ?: return
+        val sourceKey = SRC_VALUE.find(block)?.groupValues?.get(1) ?: return
+        val postKv = POST_KV.find(block)
+        val pageId = c.doc.select("[data-jet-post-id], [data-post-id]").firstOrNull()?.let { it.attr("data-jet-post-id").ifBlank { it.attr("data-post-id") } }.orEmpty()
+        val postKey = postKv?.groupValues?.get(1)
+        val postVal = postKv?.groupValues?.get(3)?.takeIf { it.isNotEmpty() } ?: pageId
+        val endpoint = ATOB_URL.findAll(js).mapNotNull { RecipeEngine.decodeB64(it.groupValues[1]) }.firstOrNull { it.startsWith("http") && "admin-ajax" in it }
+            ?: scripts.firstNotNullOfOrNull { ADMIN_AJAX.find(it)?.groupValues?.get(1) }?.replace("\\/", "/")?.let { Sel.absolutize(c.loc, it) }
+            ?: (c.origin + "/wp-admin/admin-ajax.php")
+        if (endpoint.substringAfter("://").substringBefore('/') != c.origin.substringAfter("://")) return
+        for (src in sources) {
+            val form = "action=" + URLEncoder.encode(action, "UTF-8") + (if (postKey != null && postVal.isNotEmpty()) "&" + postKey + "=" + URLEncoder.encode(postVal, "UTF-8") else "") + "&" + sourceKey + "=" + URLEncoder.encode(src, "UTF-8")
+            val res = fetch(endpoint, c.loc, "POST", form, mapOf("X-Requested-With" to "XMLHttpRequest")) ?: continue
+            val ct = RecipeEngine.decodeB64Bytes(res.body.trim().removeSurrounding("\"")) ?: continue
+            if (ct.isEmpty() || ct.size % 16 != 0) continue
+            val url = runCatching {
+                val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+                cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+                String(cipher.doFinal(ct), Charsets.UTF_8).trim()
+            }.getOrNull()?.takeIf { it.length < 2000 && ENC_URL.matches(it) } ?: continue
+            c.frame(if (url.startsWith("//")) "https:$url" else url)
+        }
+    }
+
+
+    /**
+     * Motor 24: oynatıcı betiği `const WORKER_URL = 'https://…'; const VIDEO_ID = "…"` ve `fetch(`${WORKER_URL}/api/video?id=${encodeURIComponent(VIDEO_ID)}`)`
+     * yapıyorsa aynı uç çağrılır; `{"hlsSource":{"file":…},"mp4Sources":[{"file":…}]}` yanıtı akış olur. Yalnız GET, kimlik/jeton sayfadan alınır.
+     */
+    private suspend fun workerVideo(c: Ctx) {
+        if (c.depth < 1 || "/api/video?id=" !in c.body) return
+        val call = WORKER_CALL.find(c.body) ?: return
+        val base = Regex("(?:const|let|var)\\s+" + Regex.escape(call.groupValues[1]) + "\\s*=\\s*[\"'](https?://[^\"']+)[\"']").find(c.body)?.groupValues?.get(1)?.trimEnd('/') ?: return
+        val id = Regex("(?:const|let|var)\\s+" + Regex.escape(call.groupValues[2]) + "\\s*=\\s*[\"']([^\"']{1,80})[\"']").find(c.body)?.groupValues?.get(1) ?: return
+        val res = fetch(base + "/api/video?id=" + URLEncoder.encode(id, "UTF-8"), c.loc, "GET", null, mapOf("Accept" to "application/json")) ?: return
+        val root = json(res.body) as? Map<*, *> ?: return
+        ((root["hlsSource"] as? Map<*, *>)?.get("file") as? String)?.let { c.stream(it, c.origin + "/", true) }
+        for (m in (root["mp4Sources"] as? List<*>).orEmpty()) ((m as? Map<*, *>)?.get("file") as? String)?.let { c.stream(it, c.origin + "/", false) }
     }
 
     /** Dizi biçiminde gömülü kaynak listesi: "sources":[{"name":"Turbo","url":"https://…"}] (Next.js akış verisi). */
@@ -1213,11 +1404,19 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
     private suspend fun linkButtons(c: Ctx) {
         if (c.depth > 0) return
         val btns = c.doc.select("[data-link][data-hash][data-querytype]").take(6)
-        if (btns.isEmpty()) return
+        // Motor 27: varsayılan kaynak #not-loaded[data-whatwehave] ile gelir (type=get_whatwehave; yabancidizi tipi tema)
+        val wh = c.doc.selectFirst("[data-whatwehave]")
+        if (btns.isEmpty() && wh == null) return
         val endpoint = endpointCache["lnk:" + c.origin] ?: run {
             val found = ownScripts(c, 12).firstNotNullOfOrNull { LINK_ENDPOINT.find(it)?.groupValues?.get(1) } ?: "/ajax/service"
             endpointCache["lnk:" + c.origin] = found
             found
+        }
+        if (wh != null) {
+            val form = "e_id=" + URLEncoder.encode(wh.attr("data-whatwehave"), "UTF-8") + "&v_lang=" + URLEncoder.encode(wh.attr("data-lang"), "UTF-8") + "&type=get_whatwehave"
+            val res = fetch(Sel.absolutize(c.loc, endpoint), c.loc, "POST", form, mapOf("Origin" to c.origin, "Accept" to "application/json, text/javascript, */*; q=0.01"))
+            val root = res?.let { json(it.body) as? Map<*, *> }
+            (root?.get("api_iframe") as? String)?.trim()?.takeIf { it.startsWith("http") || it.startsWith("//") || it.startsWith("/") }?.let { c.frame(it) }
         }
         for (b in btns) {
             val form = "link=" + URLEncoder.encode(b.attr("data-link"), "UTF-8") + "&hash=" + URLEncoder.encode(b.attr("data-hash"), "UTF-8") +
@@ -1363,9 +1562,10 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
             }
             if (u == null && "sources" in t) u = JW_FILE.find(t)?.groupValues?.get(1)?.replace("\\/", "/")?.takeIf { LINKS_SOURCE_HINT.containsMatchIn(c.body) || obj != null }
             if (u == null || u.contains(".smil") || u.contains(".mpd")) continue
+            u = u.replace(Regex("\\\\+/"), "/") // paketten açılmış metinde çift kaçışlı (https:\\/\\/…) adresler
             val full = Sel.absolutize(c.loc, u)
             if (!full.startsWith("http")) continue
-            c.stream(full, c.origin + "/", !full.contains(".mp4"))
+            c.stream(full, c.origin + "/", full.contains(".m3u8") || !full.contains(".mp4"))
             return
         }
     }
@@ -1390,12 +1590,36 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
         if (u.startsWith("http") && u.none { it.isWhitespace() || it.code > 126 }) c.stream(u, c.origin + "/", !u.contains(".mp4"))
     }
 
+    /**
+     * Motor 24: ses/dil seçici sayfası ("Audio select": `CONFIG = {"prefix":"https://oynatici/","ready":{"hin":"Euxt-xP_f",…},"lang":{"hin":{"name":"Hindi"}}}`).
+     * Her hazır seçenek ayrı bir oynatıcıya gider (prefix + kimlik); çerçeve dil etiketiyle sıraya girer (watchanimeworld dub-player).
+     */
+    private fun audioSelect(c: Ctx) {
+        val t = c.body
+        val prefix = AUDIO_PREFIX.find(t)?.groupValues?.get(1)?.replace("\\/", "/") ?: return
+        val ready = AUDIO_READY.find(t)?.groupValues?.get(1) ?: return
+        for (m in AUDIO_PAIR.findAll(ready).take(10)) {
+            val code = m.groupValues[1]
+            val id = m.groupValues[2].replace("\\/", "/")
+            val url = if (id.startsWith("http")) id else prefix + id.trimStart('/')
+            val name = Regex("\"" + Regex.escape(code) + "\"\\s*:\\s*\\{\\s*\"name\"\\s*:\\s*\"([^\"]{1,40})\"").find(t)?.groupValues?.get(1) ?: code
+            if (url.startsWith("http") && url != c.loc) { c.frames += url; c.labels[url] = name }
+        }
+    }
+
     /** Abyss / Hydrax: `datas` base64 JSON → md5 anahtarlı AES-256-CTR → mp4 kaynakları (sora jetonu). */
     private fun abyss(c: Ctx) {
         val b64 = ABYSS_DATAS.find(c.body)?.groupValues?.get(1) ?: return
         val raw = RecipeEngine.decodeB64Bytes(b64) ?: return
-        val d = json(String(raw, Charsets.UTF_8)) as? Map<*, *> ?: return
-        for (u in Dec.abyss(d)) c.stream(u, c.origin + "/", u.contains(".m3u8"))
+        // `media` alanı JSON metninin içinde ham (UTF-8 olmayan) bayt taşır: önce Latin-1 okunur (UTF-8 okuma baytları bozar);
+        // 128-255 aralığını UTF-8 çok baytlı yazan sürüm için UTF-8 de denenir
+        for (cs in listOf(Charsets.ISO_8859_1, Charsets.UTF_8)) {
+            val d = json(String(raw, cs)) as? Map<*, *> ?: continue
+            val urls = Dec.abyss(d)
+            if (urls.isEmpty()) continue
+            for (u in urls) c.stream(u, c.origin + "/", u.contains(".m3u8"))
+            return
+        }
     }
 
     /**
@@ -1405,6 +1629,7 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
     private suspend fun episodePlayer(c: Ctx) {
         val el = c.doc.select("[data-post-id]").firstOrNull { (it.id() + " " + it.className()).contains("player", true) } ?: return
         val pid = el.attr("data-post-id").trim().takeIf { it.isNotEmpty() } ?: return
+        val nonce = c.doc.select("[data-post-id][data-nonce]").firstOrNull { it.attr("data-post-id").trim() == pid }?.attr("data-nonce")?.trim().orEmpty()
         val scripts = listOf(c.body) + ownScripts(c, 6)
         val actions = LinkedHashSet<String>()
         for (t in scripts) {
@@ -1412,13 +1637,17 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
             EP_ACTION_Q.findAll(t).take(8).forEach { actions += it.groupValues[1] }
         }
         actions.remove("doo_player_ajax")
+        // Kutu data-nonce taşıyor ama betik okunamadıysa tema varsayılanı (dizibull: load_player_content)
+        if (actions.isEmpty() && nonce.isNotEmpty()) actions += "load_player_content"
         if (actions.isEmpty()) return
         val ajax = scripts.firstNotNullOfOrNull { ADMIN_AJAX.find(it)?.groupValues?.get(1) }?.replace("\\/", "/")?.let { Sel.absolutize(c.loc, it) }
             ?: (c.origin + "/wp-admin/admin-ajax.php")
         val xh = mapOf("X-Requested-With" to "XMLHttpRequest", "Accept" to "application/json, text/javascript, */*; q=0.01")
         for (a in actions.take(3)) {
             val q = "action=" + URLEncoder.encode(a, "UTF-8") + "&post_id=" + URLEncoder.encode(pid, "UTF-8")
-            val res = fetch(ajax + (if ('?' in ajax) "&" else "?") + q, c.loc, "GET", null, xh) ?: fetch(ajax, c.loc, "POST", q, xh) ?: continue
+            // Motor 24: kutu `data-nonce` taşıyorsa (dizibull: #async-player-content) site isteği nonce'lu POST ile atar
+            val res = (if (nonce.isNotEmpty()) fetch(ajax, c.loc, "POST", q + "&nonce=" + URLEncoder.encode(nonce, "UTF-8"), xh) else null)
+                ?: fetch(ajax + (if ('?' in ajax) "&" else "?") + q, c.loc, "GET", null, xh) ?: fetch(ajax, c.loc, "POST", q, xh) ?: continue
             val root = json(res.body) as? Map<*, *> ?: continue
             val data = root["data"]
             val text = when (data) {
@@ -1469,6 +1698,48 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
         val root = json(fetch(dom, c.loc)?.body ?: return) as? Map<*, *> ?: return
         val baseUrl = (root["baseurl"] as? String)?.trimEnd('/') ?: return
         c.stream("$baseUrl/$id/mono.m3u8", c.origin + "/", true)
+    }
+
+    // ---------------- Motor 25 ----------------
+
+    /** VK: `video_ext.php?oid=…&id=…` gömme sayfası, `X-Requested-With: XMLHttpRequest` ile istenince JSON/metin içinde m3u8 verir. */
+    private suspend fun vkVideo(c: Ctx) {
+        if (!VK_EXT.containsMatchIn(c.loc)) return
+        val t = fetch(c.loc, c.origin + "/", "GET", null, mapOf("X-Requested-With" to "XMLHttpRequest"))?.body ?: c.body
+        val u = VK_M3U8.find(t)?.groupValues?.get(1)?.replace("\\/", "/") ?: return
+        c.stream(u, c.origin + "/", true)
+    }
+
+    /** Google Drive önizleme adresi (`/file/d/<kimlik>/preview`): get_video_info yanıtındaki fmt_stream_map. */
+    private suspend fun driveVideo(c: Ctx) {
+        val m = DRIVE_FILE.find(c.loc) ?: return
+        val t = fetch("https://${m.groupValues[1]}/get_video_info?docid=${m.groupValues[2]}&drive_originator_app=303", c.referer)?.body ?: return
+        Dec.fmtStreamMap(t)?.let { c.stream(it, c.loc, null) }
+    }
+
+    /** VidStack: iframe adresinin `#<kimlik>` parçası → /api/v1/video?id=<kimlik> onaltılık AES yanıtı → JSON `source`. */
+    private suspend fun vidStack(c: Ctx) {
+        if (c.depth == 0) return
+        val id = FRAG_HASH.find(c.reqUrl)?.groupValues?.get(1) ?: return
+        val t = fetch(c.origin + "/api/v1/video?id=" + URLEncoder.encode(id, "UTF-8"), c.loc)?.body ?: return
+        val root = json(Dec.vidStack(t) ?: return) as? Map<*, *> ?: return
+        (root["source"] as? String)?.replace("\\/", "/")?.takeIf { it.startsWith("http") }?.let { c.stream(it, c.origin + "/", true) }
+    }
+
+    /** Sayfa gövdesinden doğrudan çözülenler: OxAx/Playerjs, Golge17, MyDaddy do_pl(), iç içe AES yanıtı, sahte şemalı bağlantılar. */
+    private fun motor25Pages(c: Ctx) {
+        Dec.oxax(c.body)?.let { c.stream(it, c.loc, true) }
+        if ("stnbnb" in c.body) Dec.golge17(c.body).forEach { c.stream(it, c.loc, true) }
+        if ("do_pl()" in c.body) Dec.myDaddy(c.body).forEach { c.stream(it, c.loc, false) }
+        if (c.body.length < 200_000 && c.body.count { it == ':' } <= 3) Dec.chainAes(c.body)?.let { plain ->
+            val clean = RecipeEngine.cleanText(plain)
+            CHAIN_URL.find(clean)?.groupValues?.get(1)?.let { c.stream(it, c.loc) }
+                ?: Dec.firstUrl(clean)?.takeIf { RecipeEngine.isM3u8(it) || it.contains(".mp4") }?.let { c.stream(it, c.loc) }
+        }
+        if ("://" in c.body) FAKE_SCHEME_SCAN.findAll(c.body).take(8).forEach { m ->
+            val (link, ref) = Dec.fakeScheme(m.value) ?: return@forEach
+            c.stream(link, ref ?: c.loc)
+        }
     }
 
     /**
@@ -1542,15 +1813,28 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
         private val TURBO_KEYS = Regex("const\\s+apkey\\s*=\\s*\"([^\"]+)\"[\\s\\S]{0,600}?const\\s+xxid\\s*=\\s*\"([^\"]+)\"")
         private val JUICE_KEY = Regex("\"juice\"\\s*:\\s*\"([^\"]+)\"")
         private val JUICE_DATA = Regex("\"data\"\\s*:\\s*\"([0-9a-fA-F]+)\"")
+        private val AUDIO_PREFIX = Regex("\"prefix\"\\s*:\\s*\"(https?:[^\"]+)\"")
+        private val AUDIO_READY = Regex("\"ready\"\\s*:\\s*\\{([^{}]*)\\}")
+        private val AUDIO_PAIR = Regex("\"([A-Za-z0-9_-]{2,12})\"\\s*:\\s*\"([^\"]{3,200})\"")
         private val ABYSS_DATAS = Regex("(?:const|var|let)\\s+datas\\s*=\\s*\"([A-Za-z0-9+/=_-]{40,})\"")
+        private val SCRIPT_HINT = Regex("(player|bolum|episode|izle|watch|embed|detay|single|video)", RegexOption.IGNORE_CASE)
         private val EP_ACTION = Regex("action['\"]?\\s*[:=]\\s*['\"]([A-Za-z0-9_]*(?:episode|player)[A-Za-z0-9_]*)['\"]")
-        private val EP_ACTION_Q = Regex("[?&]action=([A-Za-z0-9_]*(?:episode|player)[A-Za-z0-9_]*)")
+        private val EP_ACTION_Q = Regex("[?&'\"]action=([A-Za-z0-9_]*(?:episode|player)[A-Za-z0-9_]*)")
         private val ADMIN_AJAX = Regex("['\"]((?:https?:)?[^'\"\\s?]*admin-ajax\\.php)['\"]")
         private val LIVE_DATA = Regex("\\sdata-[\\w-]+\\s*=\\s*[\"']((?:https?:)?//[^\"'\\s]+\\.m3u8[^\"'\\s]*)[\"']", RegexOption.IGNORE_CASE)
         private val LIVE_VAR = Regex("(?:(?:var|let|const)\\s+\\w*(?:url|src|source|stream|hls|link|file|live)\\w*\\s*=|[\"']\\w*(?:url|src|source|stream|hls|link|file|live)\\w*[\"']\\s*:)\\s*[\"']((?:https?:)?(?:\\\\?/){2}[^\"'\\s]+?\\.m3u8[^\"'\\s]*)[\"']", RegexOption.IGNORE_CASE)
         private val TOKEN_ENDPOINT = Regex("(https?://[^\\s\"'<>?]+/secure)\\?url=")
         private val TOKEN_URL_ARG = Regex("secure\\?url=(https?[^\"'&\\s]+)")
         private val TOKEN_URL = Regex("\"Url\"\\s*:\\s*\"([^\"]+)\"")
+        private val WORKER_CALL = Regex("\\$\\{(\\w+)\\}/api/video\\?id=\\$\\{encodeURIComponent\\((\\w+)\\)")
+        private val DATA_JS = Regex("src=[\"']data:text/javascript;base64,([A-Za-z0-9+/=]+)[\"']")
+        private val SRC_KEY = Regex("[Kk]ey\\w*\\s*=\\s*CryptoJS\\.enc\\.Utf8\\.parse\\(\\s*([\"'])(.{16,32}?)\\1\\s*\\)")
+        private val SRC_IV = Regex("[Ii][Vv]\\w*\\s*=\\s*CryptoJS\\.enc\\.Utf8\\.parse\\(\\s*([\"'])(.{16}?)\\1\\s*\\)")
+        private val URL_PARAMS = Regex("URLSearchParams\\(\\{([^}]*)\\}\\)")
+        private val SRC_VALUE = Regex("[\"']?(\\w+)[\"']?\\s*:\\s*source\\b")
+        private val ACTION_KV = Regex("[\"']action[\"']\\s*:\\s*[\"']([A-Za-z0-9_]+)[\"']")
+        private val POST_KV = Regex("[\"']?(\\w*post\\w*)[\"']?\\s*:\\s*(?:([\"'])([^\"']*)\\2|\\w[\\w.]*)", RegexOption.IGNORE_CASE)
+        private val ATOB_URL = Regex("atob\\(\\s*[\"']([A-Za-z0-9+/=]{20,})[\"']\\s*\\)")
         private val ENC_URL = Regex("^(https?:)?//\\S+$")
         private val ENC_BLOB = Regex("\"ciphertext\"\\s*:\\s*\"([A-Za-z0-9+/=]+)\"\\s*,\\s*\"iv\"\\s*:\\s*\"([0-9a-fA-F]{32})\"\\s*,\\s*\"salt\"\\s*:\\s*\"([0-9a-fA-F]+)\"(?:\\s*\\}\\s*,\\s*\"k\"\\s*:\\s*\"([^\"]{4,200})\")?")
         private val PASS_CONST = Regex("[\"']([A-Za-z0-9]{40,300})[\"']")
@@ -1649,6 +1933,13 @@ class Resolvers(private val http: HttpFetcher, private val headersFor: (String?)
         private val DOMAIN_URL = Regex("domainUrl\\s*:\\s*[\"'](https?://[^\"']+)[\"']")
         private val LIVE_KEY = Regex("[0-9A-Za-z_-]{1,40}")
         private val LIVE_FRAG = Regex("#pevekch=([a-z0-9]+):(.+)$")
+        private val VK_EXT = Regex("/video_ext\\.php\\?[^#]*\\boid=-?\\d+")
+        private val VK_M3U8 = Regex("\"([^\"\\s]*m3u8[^\"\\s]*)\"")
+        private val DRIVE_FILE = Regex("^https?://((?:drive|docs)\\.google\\.com)/file/d/([A-Za-z0-9_-]{10,})/(?:preview|view)")
+        private val FRAG_HASH = Regex("#/?([A-Za-z0-9]{4,12})$")
+        private val EMBED_REF = Regex("https?://((?:www\\.)?[A-Za-z0-9.-]+\\.[a-z]{2,})/embed/([A-Za-z0-9_-]{4,40})")
+        private val CHAIN_URL = Regex("\"(?:chUrl|url|file|link|src|source)\"\\s*:\\s*\"(https?://[^\"]+)\"")
+        private val FAKE_SCHEME_SCAN = Regex("\\b[a-z][a-z0-9]{2,12}://https?://[^\\s\"'<>\\\\]+", RegexOption.IGNORE_CASE)
         private val PHPTOJS = Regex("var\\s+phptojs\\s*=\\s*\\{(.*?)\\};", RegexOption.DOT_MATCHES_ALL)
     }
 }

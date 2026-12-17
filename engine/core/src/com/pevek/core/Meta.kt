@@ -238,7 +238,7 @@ object Meta {
         val base = mainUrl.trim().trimEnd('/')
         if (!itemUrl.isNullOrBlank()) {
             var ok = true
-            val out = Regex("\\{([A-Za-z_][A-Za-z0-9_]*)}").replace(itemUrl) { g ->
+            val out = Regex("\\{([A-Za-z_][A-Za-z0-9_]*)\\}").replace(itemUrl) { g ->
                 val key = g.groupValues[1]
                 if (key == "mainUrl") base else scalar(key) ?: run { ok = false; "" }
             }

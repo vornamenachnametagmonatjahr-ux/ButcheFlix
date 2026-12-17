@@ -289,6 +289,13 @@ if (!process.argv[2]) {
     assert.deepEqual((await mod.getStreams('tt0000001', 'movie')).map(x => x.url), exp.film.streams);
     assert.deepEqual((await mod.getStreams('tt0000002', 'series', 1, 1)).map(x => x.url), exp.dizi.episodeStreams);
   });
+  await t('Nuvio getStreams: Türkçe ad sonuçsuzsa özgün adla denenir', async () => {
+    const ff = (url, o) => String(url).includes('themoviedb') && !String(url).includes('/find/')
+      ? Promise.resolve({ url, json: async () => ({ title: 'Zzzz Bulunmayan Ad', original_title: 'Örnek Film', release_date: '2021-02-02' }) })
+      : fakeFetch(url, o);
+    const prov = require('../engine/nuvio/engine.js').createPevekProvider(recipe, { cheerio, fetch: ff, tmdbApiKey: 'test' });
+    assert.deepEqual((await prov.getStreams('1', 'movie')).map(x => x.url), exp.film.streams);
+  });
   await t('Nuvio getStreams: olmayan bölüm boş döner', async () => {
     assert.deepEqual(await mod.getStreams('2', 'tv', 9, 9), []);
   });

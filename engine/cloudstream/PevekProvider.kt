@@ -10,6 +10,7 @@ import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.SubtitleFile
+import com.lagradost.cloudstream3.newSubtitleFile
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mainPageOf
@@ -202,21 +203,40 @@ class PevekProvider(private val recipe: Recipe) : MainAPI() {
     ): Boolean {
         val raw = engine().links(data)
         // YouTube/fragman gömülüleri içerik akışı değildir: yalnız fragman varsa "link yok" sayılır
-        val result = raw.copy(embeds = raw.embeds.filterNot { YOUTUBE.containsMatchIn(it.url) })
+        // Canlı TV'de ise YouTube canlı yayını kanalın kendisidir (canlitv.diy kameraları): izleme adresine çevrilip
+        // loadExtractor'a (CloudStream'in kendi YouTube çıkarıcısı) verilir; sarmalayıcı sayfa (…/iframe.php?url=YouTube) yinelenmez
+        val result = if (live) raw.copy(embeds = raw.embeds
+            .filterNot { e -> !YOUTUBE.containsMatchIn(e.url) && YT_INSIDE.containsMatchIn(e.url) }
+            .map { e -> YT_ID.find(e.url)?.takeIf { YOUTUBE.containsMatchIn(e.url) }?.let { e.copy(url = "https://www.youtube.com/watch?v=" + it.groupValues[1]) } ?: e }
+            .distinctBy { it.url })
+        // Motor 27: sayfanın asıl videosu YouTube'daysa (belgesel/spor özeti kanalları; Embed.main) CloudStream'in YouTube çıkarıcısına verilir
+        else raw.copy(embeds = raw.embeds
+            .filterNot { YOUTUBE.containsMatchIn(it.url) && !it.main }
+            .map { e -> if (e.main) YT_ID.find(e.url)?.takeIf { YOUTUBE.containsMatchIn(e.url) }?.let { e.copy(url = "https://www.youtube.com/watch?v=" + it.groupValues[1]) } ?: e else e }
+            .distinctBy { it.url })
         var found = false
+        // Motor 27: sayfaların ve çözücülerin verdiği altyazılar (<track>, tracks:[…], Playerjs subtitle, .vtt/.srt); HLS içindeki altyazıları CloudStream kendisi okur
+        for (sub in result.subtitles.take(24)) {
+            runCatching {
+                subtitleCallback(newSubtitleFile(sub.lang, sub.url) {
+                    headers = mapOf("User-Agent" to Defaults.USER_AGENT) + (sub.referer?.takeIf { it.startsWith("http") }?.let { mapOf("Referer" to it) } ?: emptyMap())
+                })
+            }
+        }
         for (s in result.streams) {
             found = true
             callback(
                 newExtractorLink(
                     source = name,
-                    name = "$name • ${RecipeEngine.hostOf(s.url)}",
+                    name = "$name • " + (s.label?.let { "$it • " } ?: "") + RecipeEngine.hostOf(s.url),
                     url = s.url,
                     type = if (s.isM3u8) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO,
                 ) {
                     // Kanal listesinde (M3U) Referer yalnız listede yazılıysa gönderilir
                     referer = s.referer ?: if (recipe.m3u != null) "" else "$mainUrl/"
                     quality = s.quality ?: Qualities.Unknown.value
-                    headers = mapOf("User-Agent" to Defaults.USER_AGENT) + s.headers
+                    // Motor 27: Accept: */* her akışta gider (hotstream gibi uçlar Accept'siz isteğe 404 verir; ExoPlayer/OkHttp kendiliğinden göndermez)
+                    headers = mapOf("User-Agent" to Defaults.USER_AGENT, "Accept" to "*/*") + s.headers
                 },
             )
         }
@@ -232,15 +252,17 @@ class PevekProvider(private val recipe: Recipe) : MainAPI() {
         // Hiçbir şey bulunamadıysa (şifreli ya da sonradan yüklenen oynatıcı): sayfa CloudStream'in görünmez
         // tarayıcısında açılır, oynatıcının istediği video adresi yakalanır. Kod çözmeden her oynatıcıda işe yarar.
         if (!found) {
-            val targets = (result.embeds.map { it.url to (it.referer ?: "$mainUrl/") } + (data.substringBefore("#$TITLE_KEY=").substringBefore("&$TITLE_KEY=") to "$mainUrl/")).distinct().take(3)
+            val targets = (result.embeds.map { it.url to (it.referer ?: "$mainUrl/") } + (data.substringBefore("#$TITLE_KEY=").substringBefore("&$TITLE_KEY=") to "$mainUrl/")).distinct()
+                // Motor 25: FileMoon/Byse tipi gömüler (attest/parmak izi adımlarını sitenin kendi betiği yapar) önce gerçek WebView'de açılır
+                .sortedBy { if (ATTEST_EMBED.containsMatchIn(it.first)) 0 else 1 }.take(3)
             val eng = engine()
             // Tarayıcıyla yakalamanın toplam süresi sınırlıdır: bulunamıyorsa kullanıcı uzun süre dönen yükleme görmesin
-            val deadline = android.os.SystemClock.elapsedRealtime() + SNIFF_BUDGET_MS
+            val deadline = android.os.SystemClock.elapsedRealtime() + SNIFF_BUDGET_MS + (if (targets.any { ATTEST_EMBED.containsMatchIn(it.first) }) SNIFF_ATTEST_EXTRA_MS else 0L)
             for ((u, ref) in targets) {
                 val left = deadline - android.os.SystemClock.elapsedRealtime()
                 if (left < 6_000) break
                 // Pêvek'in kendi görünmez tarayıcısı: telefon boyutunda açar, oynatır, giden istekleri toplar.
-                val hits = runCatching { PevekSniffer.sniff(u, ref, Defaults.USER_AGENT, minOf(SNIFF_EACH_MS, left)) }.onFailure { android.util.Log.w("PevekSniff", "hata: $it") }.getOrDefault(emptyList())
+                val hits = runCatching { PevekSniffer.sniff(u, ref, Defaults.USER_AGENT, minOf(if (ATTEST_EMBED.containsMatchIn(u)) SNIFF_ATTEST_MS else SNIFF_EACH_MS, left)) }.onFailure { android.util.Log.w("PevekSniff", "hata: $it") }.getOrDefault(emptyList())
                 val links = ArrayList<StreamLink>()
                 // Adı video gibi olanlar açılıp doğrulanır (#EXTM3U ya da içinde video); mp4 doğrudan kabul edilir.
                 for (v in hits.filter { PevekSniffer.isVideo(it.url) && !Ads.isNetwork(it.url) && !Ads.isHint(it.url) }.distinctBy { it.url }.take(6)) {
@@ -287,8 +309,14 @@ class PevekProvider(private val recipe: Recipe) : MainAPI() {
 
     companion object {
         private val YOUTUBE = Regex("^https?://(www\\.|m\\.)?(youtube\\.com|youtu\\.be|youtube-nocookie\\.com)/", RegexOption.IGNORE_CASE)
+        private val YT_INSIDE = Regex("[?&]url=https?://(www\\.|m\\.)?(youtube\\.com|youtu\\.be|youtube-nocookie\\.com)/", RegexOption.IGNORE_CASE)
+        private val YT_ID = Regex("(?:youtube(?:-nocookie)?\\.com/(?:embed/|watch\\?v=|shorts/)|youtu\\.be/)([A-Za-z0-9_-]{11})")
         private const val SNIFF_BUDGET_MS = 30_000L
         private const val SNIFF_EACH_MS = 20_000L
+        /** FileMoon/Byse: sayfa kendi doğrulama adımlarını yapar; yakalayıcıya daha çok süre verilir. */
+        private const val SNIFF_ATTEST_MS = 35_000L
+        private const val SNIFF_ATTEST_EXTRA_MS = 20_000L
+        private val ATTEST_EMBED = Regex("^https?://[^/]*(?:filemoon|moonplayer|bysez|byse|f16px|fmoon)[^/]*/", RegexOption.IGNORE_CASE)
         private const val TITLE_KEY = "pevekAd"
         private const val LIVE_KEY = "live"
         private const val LIVE_ROW = "Canlı Yayın"

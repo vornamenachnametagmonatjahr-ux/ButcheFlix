@@ -23,7 +23,19 @@ object Ads {
     )
 
     /** Kesin reklam ağı adresi mi? */
-    fun isNetwork(u: String) = NETWORK.containsMatchIn(u)
+    fun isNetwork(u: String) = NETWORK.containsMatchIn(u) || isAdMedia(u)
+
+    /**
+     * Sitenin kendi sunucusunda duran reklam/tanıtım videosu: WordPress eklenti/tema dosyaları, adı bahis-reklam
+     * markası taşıyan yüklemeler (…/wp-content/uploads/…/ilbet-video5.mp4), sessizlik dosyaları. Bölüm değildir.
+     */
+    fun isAdMedia(u: String): Boolean = AD_MEDIA.containsMatchIn(u.substringBefore('#').substringBefore('?'))
+    private val AD_MEDIA = Regex(
+        "/wp-content/(plugins|themes)/[^?#]*\\.(mp4|webm|mov|m3u8)$" +
+            "|/wp-content/uploads/[^?#]*(bet|bahis|casino|kumar|iddaa|slot|reklam|advert|preroll|pre-roll|promo|sponsor|silence)[^/?#]*\\.(mp4|webm|mov|m3u8)$" +
+            "|/(silence|blank|empty)\\.(mp4|webm|mp3|m3u8)$",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** Adın/yolun reklamı andırdığı akış adayı (şüpheli): birden çok aday varsa sona atılır, tek başınaysa verilmez. */
     fun isHint(u: String) = HINT.containsMatchIn(u)
@@ -57,6 +69,9 @@ object Ads {
     private val TRAILER_WORDS = Regex("(fragman|trailer|teaser|tan[ıi]t[ıi]m)", RegexOption.IGNORE_CASE)
 
     fun youtubeId(u: String): String? = YT_ID.find(u)?.groupValues?.get(1)
+
+    /** Motor 27: ad "Fragman/Trailer/Teaser/Tanıtım" geçiyor mu. */
+    fun isTrailerName(name: String): Boolean = TRAILER_WORDS.containsMatchIn(name)
 
     /**
      * Sayfada fragman olarak tanınan YouTube kimlikleri: tarifteki/JSON-LD fragman adresi, adında "Fragman/Trailer"

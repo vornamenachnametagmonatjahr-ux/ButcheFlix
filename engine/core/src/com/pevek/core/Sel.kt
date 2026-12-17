@@ -47,8 +47,19 @@ object Sel {
     fun elements(root: Element, css: String): List<Element> =
         if (css.isBlank()) listOf(root) else runCatching { root.select(css).toList() }.getOrDefault(emptyList())
 
-    fun first(root: Element, expr: String?, baseUrl: String): String? {
+    /**
+     * Motor 27: sayfa <head> içinde <base href> varsa göreli adresler ona göre çözülür (yabancidizi: href="dizi/cia/sezon-1/bolum-1"
+     * ve <base href="https://site/"> ; sayfanın kendi adresine göre çözmek /dizi/cia/sezon-2/dizi/cia/… verirdi).
+     */
+    fun baseOf(root: Element, baseUrl: String): String {
+        val h = root.ownerDocument()?.head()?.selectFirst("base[href]")?.attr("href")?.trim().orEmpty()
+        if (h.isEmpty() || h.startsWith("#")) return baseUrl
+        return absolutize(baseUrl, h).takeIf { it.startsWith("http") } ?: baseUrl
+    }
+
+    fun first(root: Element, expr: String?, baseUrl0: String): String? {
         if (expr.isNullOrBlank()) return null
+        val baseUrl = baseOf(root, baseUrl0)
         for (alt in parse(expr)) {
             for (el in elements(root, alt.css)) {
                 val v = valueOf(el, alt, baseUrl)
@@ -59,8 +70,9 @@ object Sel {
     }
 
     /** [skip] true dönen öğeler (ör. reklam kutusunun içindekiler) atlanır. */
-    fun all(root: Element, expr: String?, baseUrl: String, skip: ((Element) -> Boolean)? = null): List<String> {
+    fun all(root: Element, expr: String?, baseUrl0: String, skip: ((Element) -> Boolean)? = null): List<String> {
         if (expr.isNullOrBlank()) return emptyList()
+        val baseUrl = baseOf(root, baseUrl0)
         val out = LinkedHashSet<String>()
         for (alt in parse(expr)) {
             for (el in elements(root, alt.css)) {

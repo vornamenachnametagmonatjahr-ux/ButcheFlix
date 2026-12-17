@@ -40,6 +40,7 @@ jobs:
         working-directory: src/test
         run: |
           npm install --no-audit --no-fund --silent
+          node android-regex-test.mjs
           node js-test.mjs
           PEVEK_NUVIO_CHEERIO=1 node js-test.mjs
           for f in ../dist/providers/*.js; do [ -e "$f" ] && node js-test.mjs "$f"; done
@@ -88,12 +89,15 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.13'
+          cache-read-only: false
 
       - name: CloudStream eklentilerini derle
         working-directory: src
         run: |
           if [ -n "$(ls -A generated 2>/dev/null)" ]; then
-            gradle make makePluginsJson --no-daemon --parallel --build-cache --stacktrace
+            # Maven Central geçici "429" verebilir: ayna (build.gradle.kts) + bir kez daha deneme
+            gradle make makePluginsJson --no-daemon --parallel --build-cache --stacktrace \
+              || { echo "Derleme düştü, 30 sn sonra yeniden deneniyor"; sleep 30; gradle make makePluginsJson --no-daemon --parallel --build-cache --stacktrace; }
           else
             mkdir -p build && echo '[]' > build/plugins.json
           fi

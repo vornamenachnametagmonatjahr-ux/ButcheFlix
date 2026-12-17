@@ -8,6 +8,8 @@ buildscript {
     repositories {
         google()
         mavenCentral()
+        // Maven Central 429 verirse ayna (Google'ın Maven Central kopyası)
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         maven("https://jitpack.io")
     }
     dependencies {
@@ -21,6 +23,8 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // Maven Central 429 verirse ayna (Google'ın Maven Central kopyası)
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         maven("https://jitpack.io")
     }
 }
