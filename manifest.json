@@ -1,6 +1,6 @@
 {
   "name": "ButcheFlix",
-  "version": "2026.12.16",
+  "version": "2026.12.17",
   "description": "Pêvek ile üretilmiş CloudStream ve Nuvio eklentileri · Pêvek ile yapılmıştır",
   "author": "ButcheFlix",
   "scrapers": [
@@ -127,6 +127,28 @@
       "logo": "https://www.google.com/s2/favicons?domain=fullhdfilmizlesene.now&sz=128",
       "contentLanguage": [
         "tr"
+      ],
+      "formats": [
+        "m3u8",
+        "mp4"
+      ],
+      "supportsExternalPlayer": true
+    },
+    {
+      "id": "geilto",
+      "name": "GEIL.TO",
+      "description": "geil.to — Pêvek ile üretildi · Pêvek ile yapılmıştır",
+      "version": "23.0.5",
+      "author": "ButcheFlix",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/geilto.js",
+      "enabled": true,
+      "logo": "https://www.google.com/s2/favicons?domain=geil.to&sz=128",
+      "contentLanguage": [
+        "en"
       ],
       "formats": [
         "m3u8",
