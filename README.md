@@ -9,13 +9,14 @@ Bu depo **Pêvek** uygulamasıyla oluşturuldu. Tarifler `sites/` klasöründe; 
 ## Nuvio
 - Ayarlar → Plugins → depo ekle: `https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/butcheflix/builds/manifest.json`
 
-## Siteler (12)
+## Siteler (13)
 - 4kDizi — https://www.4kdizi.com
 - ATV — https://www.atv.com.tr
 - CanliDizi14 — https://www.canlidizi14.org
 - DDizi — https://www.ddizi.tel
 - FilmMakinesi — https://filmmakinesi.to
 - FullHDFilmizlesene — https://www.fullhdfilmizlesene.now
+- GEIL.TO — https://geil.to
 - Hdfilmcehennemi — https://www.hdfilmcehennemi.nl
 - HDFilmcehennemi — https://www.hdfilmcehennemi.land
 - HDFilmizle — https://www.hdfilmizle.to
