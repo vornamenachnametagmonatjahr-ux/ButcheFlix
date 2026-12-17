@@ -108,6 +108,30 @@
         "name": "FullHDFilmizlesene"
     },
     {
+        "iconUrl": "https://www.google.com/s2/favicons?domain=geil.to&sz=128",
+        "fileHash": "sha256-edba82cafc78e1bb86a1e7dd89a8d62b1cc3e972b90ad455701415574fba6654",
+        "apiVersion": 1,
+        "repositoryUrl": "https://github.com/vornamenachnametagmonatjahr-ux/ButcheFlix",
+        "fileSize": 290917,
+        "status": 1,
+        "language": "en",
+        "authors": [
+            "ButcheFlix"
+        ],
+        "tvTypes": [
+            "Live",
+            "Movie",
+            "TvSeries",
+            "Anime",
+            "Documentary"
+        ],
+        "version": 23005,
+        "internalName": "GEILTO",
+        "description": "GEIL.TO (geil.to) \u2014 P\u00eavek ile \u00fcretildi \u00b7 P\u00eavek ile yap\u0131lm\u0131\u015ft\u0131r",
+        "url": "https://raw.githubusercontent.com/vornamenachnametagmonatjahr-ux/ButcheFlix/builds/GEILTO.cs3",
+        "name": "GEILTO"
+    },
+    {
         "iconUrl": "https://www.google.com/s2/favicons?domain=hdfilmcehennemi.nl&sz=128",
         "fileHash": "sha256-537775ecd789860af47659f4a73368e77a9d2565bc361ff906205a33ceac8415",
         "apiVersion": 1,
