@@ -4,9 +4,9 @@
   "name": "GEIL.TO",
   "mainUrl": "https://geil.to",
   "lang": "en",
-  "types": ["Live"],
+  "types": ["Live", "Movie", "TvSeries", "Anime", "Documentary"],
   "iconUrl": "",
-  "version": 1,
+  "version": 5,
   "headers": {},
   "search": {
     "url": "{mainUrl}/mhub-addon.json?region=DE&language=de",
