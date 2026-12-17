@@ -1,7 +1,7 @@
 {
-  "builtAt": "2026-12-17T09:27:14.450Z",
+  "builtAt": "2026-12-17T09:28:35.430Z",
   "repo": "vornamenachnametagmonatjahr-ux/ButcheFlix",
-  "sites": 12,
+  "sites": 13,
   "bundles": 0,
   "cloudstreamModules": [
     "P4kDizi",
@@ -10,6 +10,7 @@
     "DDizi",
     "FilmMakinesi",
     "FullHDFilmizlesene",
+    "GEILTO",
     "Hdfilmcehennemi",
     "HDFilmcehennemi2",
     "HDFilmizle",
@@ -17,6 +18,10 @@
     "Trdiziizle",
     "UltraHDFilmIzle"
   ],
-  "nuvioProviders": 12,
-  "errors": []
+  "nuvioProviders": 13,
+  "errors": [],
+  "nuvioLive": {
+    "written": false,
+    "reason": "cheerio yok"
+  }
 }
