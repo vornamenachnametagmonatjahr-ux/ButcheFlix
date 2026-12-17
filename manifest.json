@@ -8,7 +8,7 @@
       "id": "4kdizi",
       "name": "4kDizi",
       "description": "4kdizi.com — Pêvek ile üretildi · Pêvek ile yapılmıştır",
-      "version": "23.0.1",
+      "version": "28.0.1",
       "author": "ButcheFlix",
       "supportedTypes": [
         "tv"
@@ -29,7 +29,7 @@
       "id": "atv",
       "name": "ATV",
       "description": "atv.com.tr — Pêvek ile üretildi · Pêvek ile yapılmıştır",
-      "version": "23.0.1",
+      "version": "28.0.1",
       "author": "ButcheFlix",
       "supportedTypes": [
         "movie",
@@ -51,7 +51,7 @@
       "id": "canlidizi14",
       "name": "CanliDizi14",
       "description": "canlidizi14.org — Pêvek ile üretildi · Pêvek ile yapılmıştır",
-      "version": "23.0.5",
+      "version": "28.0.5",
       "author": "ButcheFlix",
       "supportedTypes": [
         "movie",
@@ -73,7 +73,7 @@
       "id": "ddizi",
       "name": "DDizi",
       "description": "ddizi.tel — Pêvek ile üretildi · Pêvek ile yapılmıştır",
-      "version": "23.0.1",
+      "version": "28.0.1",
       "author": "ButcheFlix",
       "supportedTypes": [
         "tv"
@@ -94,7 +94,7 @@
       "id": "filmmakinesi",
       "name": "FilmMakinesi",
       "description": "filmmakinesi.to — Pêvek ile üretildi · Pêvek ile yapılmıştır",
-      "version": "23.0.5",
+      "version": "28.0.5",
       "author": "ButcheFlix",
       "supportedTypes": [
         "movie",
@@ -116,7 +116,7 @@
       "id": "fullhdfilmizlesene",
       "name": "FullHDFilmizlesene",
       "description": "fullhdfilmizlesene.now — Pêvek ile üretildi · Pêvek ile yapılmıştır",
-      "version": "23.0.1",
+      "version": "28.0.1",
       "author": "ButcheFlix",
       "supportedTypes": [
         "movie",
@@ -138,10 +138,9 @@
       "id": "geilto",
       "name": "GEIL.TO",
       "description": "geil.to — Pêvek ile üretildi · Pêvek ile yapılmıştır",
-      "version": "23.0.5",
+      "version": "28.0.6",
       "author": "ButcheFlix",
       "supportedTypes": [
-        "movie",
         "tv"
       ],
       "filename": "providers/geilto.js",
@@ -160,7 +159,7 @@
       "id": "hdfilmcehennemi",
       "name": "Hdfilmcehennemi",
       "description": "hdfilmcehennemi.nl — Pêvek ile üretildi · Pêvek ile yapılmıştır",
-      "version": "23.0.1",
+      "version": "28.0.1",
       "author": "ButcheFlix",
       "supportedTypes": [
         "movie",
@@ -182,7 +181,7 @@
       "id": "hdfilmcehennemi2",
       "name": "HDFilmcehennemi",
       "description": "hdfilmcehennemi.land — Pêvek ile üretildi · Pêvek ile yapılmıştır",
-      "version": "23.0.1",
+      "version": "28.0.1",
       "author": "ButcheFlix",
       "supportedTypes": [
         "movie",
@@ -204,7 +203,7 @@
       "id": "hdfilmizle",
       "name": "HDFilmizle",
       "description": "hdfilmizle.to — Pêvek ile üretildi · Pêvek ile yapılmıştır",
-      "version": "23.0.3",
+      "version": "28.0.3",
       "author": "ButcheFlix",
       "supportedTypes": [
         "movie",
@@ -226,7 +225,7 @@
       "id": "hdfilmkedisi",
       "name": "HDFilmKedisi",
       "description": "hdfilmkedisi.com — Pêvek ile üretildi · Pêvek ile yapılmıştır",
-      "version": "23.0.3",
+      "version": "28.0.3",
       "author": "ButcheFlix",
       "supportedTypes": [
         "movie",
@@ -248,7 +247,7 @@
       "id": "trdiziizle",
       "name": "Trdiziizle",
       "description": "trdiziizle.tv — Pêvek ile üretildi · Pêvek ile yapılmıştır",
-      "version": "23.0.1",
+      "version": "28.0.1",
       "author": "ButcheFlix",
       "supportedTypes": [
         "tv"
@@ -269,7 +268,7 @@
       "id": "ultrahdfilmizle",
       "name": "UltraHDFilmIzle",
       "description": "ultrahdfilmizle.com — Pêvek ile üretildi · Pêvek ile yapılmıştır",
-      "version": "23.0.3",
+      "version": "28.0.3",
       "author": "ButcheFlix",
       "supportedTypes": [
         "movie",
